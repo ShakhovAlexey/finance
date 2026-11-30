@@ -283,6 +283,9 @@ fun ReportScreen(onEdit: (Tx) -> Unit) {
     var open by remember { mutableStateOf<String?>(null) }
     val exp = list.filter { it.type == Types.EXPENSE && it.currency == "ILS" }
     val total = exp.sumOf { it.amount }
+    val mainAcc = remember(v) { Transfers.accounts(ctx).filter { it != Transfers.joint(ctx) }
+        .maxByOrNull { a -> db.query("account=?", arrayOf(a)).size } ?: "" }
+    val bySource = exp.groupBy { paySource(ctx, it, mainAcc) }.mapValues { e -> e.value.sumOf { it.amount } }.entries.sortedByDescending { it.value }
     val byCat = exp.groupBy { it.category }.mapValues { e -> e.value.sumOf { it.amount } }.entries.sortedByDescending { it.value }
     val history = remember(v, month) {
         (5 downTo 0).map { i -> val m = addMonths(month, -i); val l = db.between(m, addMonths(m, 1)); Triple(m, incomeTotal(l), expenseTotal(l)) }
@@ -320,6 +323,22 @@ fun ReportScreen(onEdit: (Tx) -> Unit) {
                 }
             }
             if (open == cat) exp.filter { it.category == cat }.forEach { t -> TxRow(t) { onEdit(t) } }
+        }
+        // ---- by card / account ----
+        if (bySource.size > 0) item {
+            Text("По картам и счетам", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), fontWeight = FontWeight.Bold)
+        }
+        items(bySource, key = { "src" + it.key }) { (srcName, sum) ->
+            Column(Modifier.fillMaxWidth().clickable { open = if (open == "src:$srcName") null else "src:$srcName" }.padding(16.dp, 8.dp)) {
+                Row {
+                    Text(srcName, Modifier.weight(1f))
+                    Text("${fmtMoney(sum)}  ${if (total > 0) (sum * 100 / total).toInt() else 0}%", fontWeight = FontWeight.SemiBold)
+                }
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    Box(Modifier.fillMaxWidth((if (total > 0) sum / total else 0.0).toFloat()).fillMaxHeight().background(Color(0xFF5E35B1)))
+                }
+            }
+            if (open == "src:$srcName") exp.filter { paySource(ctx, it, mainAcc) == srcName }.forEach { t -> TxRow(t) { onEdit(t) } }
         }
         val incomes = list.filter { it.type == Types.INCOME }
         if (incomes.isNotEmpty()) {
@@ -769,3 +788,16 @@ fun MonthsChart(data: List<Triple<Long, Double, Double>>, selected: Long) {
 }
 
 fun shortMoney(v: Double): String = if (v >= 1000) String.format(java.util.Locale("ru"), "%.1fK", v / 1000) else Math.round(v).toString()
+
+/** Where the money left from: a card or a bank account. */
+fun paySource(ctx: android.content.Context, t: Tx, mainAcc: String = ""): String {
+    val joint = Transfers.joint(ctx)
+    return when {
+        Max.isMax(t.merchant) -> "💳 Карта Max"
+        t.card.isNotEmpty() -> "💳 Карта Cal ••${t.card}"
+        t.account.isNotEmpty() && t.account == joint -> "🏦 Общий счёт ${t.account}"
+        t.account.isNotEmpty() -> "🏦 Счёт ${t.account}"
+        t.src and (Src.STATEMENT or Src.SMS or Src.NOTIF_OTHER) != 0 -> if (mainAcc.isNotEmpty()) "🏦 Счёт $mainAcc" else "🏦 Банковский счёт"
+        else -> "✍ Вручную / наличные"
+    }
+}

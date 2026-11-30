@@ -99,6 +99,16 @@ object Migrate {
         if (!p.getBoolean("repair_v7", false)) { Repair.run(ctx); p.edit().putBoolean("repair_v7", true).apply() }
         Transfers.link(ctx)
         if (!p.getBoolean("wallet_tokens_v15", false)) { Repair.walletTokens(ctx); p.edit().putBoolean("wallet_tokens_v15", true).apply() }
+        if (!p.getBoolean("seed_cards_v16", false)) {
+            // the old table used the Google Wallet number of the card (8891) — put the real card
+            val db = Db.get(ctx)
+            val live = Src.SMS or Src.NOTIF_CAL or Src.NOTIF_WALLET or Src.NOTIF_OTHER
+            val real = db.query("(src & ?)!=0 AND (src & ?)=0 AND card!=''", arrayOf(live.toString(), Src.SEED.toString())).groupingBy { it.card }.eachCount()
+            real.maxByOrNull { it.value }?.key?.let { main ->
+                db.query("(src & ?)!=0 AND card!=''", arrayOf(Src.SEED.toString())).filter { it.card !in real.keys }.forEach { it.card = main; db.update(it) }
+            }
+            p.edit().putBoolean("seed_cards_v16", true).apply(); db.changed()
+        }
         if (!p.getBoolean("plan_dups_v12", false)) {
             // old statement imports left the full installment price as a normal expense next to the plan
             val db = Db.get(ctx)
