@@ -96,4 +96,10 @@ class ParsersTest {
         val r2 = Importers.pdfText(lines.joinToString("\n") { l -> val p = l.split(" "); (listOf(p[1], p[0]) + p.drop(2)).joinToString(" ") })
         assertEquals(r.map { it.amount }, r2.map { it.amount }); assertEquals(r.map { it.type }, r2.map { it.type })
     }
+
+    @Test fun bankShekelBetween() {
+        val r = Importers.pdfText("18/11/2026 כרטיסי אשראי ל 200.00 ₪10,000.00 2\n##\n10/11/2026 Check 1,000.00 ₪10,200.00 2\n09/11/2026 תמה גרופ 9,000.00 ₪11,200.00 1\n01/11/2026 ONTIME 9.00 ₪2,200.00 2")
+        assertEquals(listOf(200.0, 1000.0, 9000.0, 9.0), r.map { it.amount })
+        assertEquals(listOf(Types.TRANSFER, Types.EXPENSE, Types.INCOME, Types.EXPENSE), r.map { it.type })
+    }
 }

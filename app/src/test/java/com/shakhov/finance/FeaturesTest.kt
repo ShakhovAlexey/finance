@@ -140,4 +140,12 @@ class FeaturesTest {
         assertEquals(0, db.query("amount=538").size); assertEquals(1, db.query("amount=538.68").size)
         assertEquals(1, Plans.all(db).size)
     }
+
+    @Test fun bankSmsAndStatementMerge() {
+        reset(); val db = Db.get(ctx)
+        val y = dayStart(System.currentTimeMillis()) - 2 * Db.DAY
+        Ingest.handle(ctx, "♦️ 12-345:\nנפרע שיק בסך\n2,500.00 שח\nשמספרו 55501", y + 20 * 3600000L, Src.SMS, "Poalim")
+        Importers.commit(ctx, listOf(ImportRow(y + 12 * 3600000L, 2500.0, Types.EXPENSE, "Check", "")))
+        assertEquals(1, db.query("amount=2500").size)
+    }
 }

@@ -135,7 +135,9 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "finance.db",
             }
             abs(c.ts - t.ts) <= w &&
                 // a statement line must be the same shop (Wallet uses English names, so it is exempt)
-                (t.src != Src.STATEMENT || c.src and Src.NOTIF_WALLET != 0 || Parsers.sameMerchant(c.merchant, t.merchant))
+                (t.src != Src.STATEMENT || c.src and Src.NOTIF_WALLET != 0 || Parsers.sameMerchant(c.merchant, t.merchant) ||
+                    // bank SMS vs bank statement: «שיק» vs «Check» — same account operation, compare by amount and day only
+                    (c.card.isEmpty() && t.card.isEmpty() && c.account.isNotEmpty()))
         }
         val single = cands.filter { sameAmount(it, t) }
             // money arriving on the joint account is not the same record as the transfer that sent it

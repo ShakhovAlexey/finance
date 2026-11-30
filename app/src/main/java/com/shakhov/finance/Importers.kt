@@ -223,12 +223,15 @@ object Importers {
     fun pdfText(text: String): List<ImportRow> {
         // one line = date, description, operation amount, running balance (column order differs between bank layouts)
         data class L(val ts: Long, val nums: List<Double>, val marked: Double?, val desc: String, val flag: Int)
-        val reBal = Regex("₪\\s?(-?\\d{1,3}(?:,\\d{3})*\\.\\d{2})|(-?\\d{1,3}(?:,\\d{3})*\\.\\d{2})\\s?₪")
+        // "₪62,168.92" (₪ before the number) wins; "62,168.92 ₪" only if there is none — otherwise in
+        // "200.00 ₪62,168.92" the ₪ would be glued to the amount instead of the balance
+        val reBalBefore = Regex("₪\\s?(-?\\d{1,3}(?:,\\d{3})*\\.\\d{2})")
+        val reBalAfter = Regex("(-?\\d{1,3}(?:,\\d{3})*\\.\\d{2})\\s?₪")
         val lines = text.lines().mapNotNull { raw ->
             val line = Parsers.clean(raw)
             val d = reD.find(line) ?: return@mapNotNull null
-            val balM = reBal.find(line)
-            val marked = balM?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).replace(",", "").toDouble() }
+            val balM = reBalBefore.find(line) ?: reBalAfter.findAll(line).lastOrNull()
+            val marked = balM?.let { it.groupValues[1].replace(",", "").toDouble() }
             var rest = line
             if (balM != null) rest = rest.replace(balM.value, " ")
             val nums = reA.findAll(rest).map { m ->
