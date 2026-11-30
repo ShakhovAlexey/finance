@@ -148,4 +148,24 @@ class FeaturesTest {
         Importers.commit(ctx, listOf(ImportRow(y + 12 * 3600000L, 2500.0, Types.EXPENSE, "Check", "")))
         assertEquals(1, db.query("amount=2500").size)
     }
+
+    @Test fun pushThenInstallmentSms() {
+        reset(); val db = Db.get(ctx)
+        val now = System.currentTimeMillis()
+        val c = java.util.Calendar.getInstance(); val d = c.get(java.util.Calendar.DAY_OF_MONTH); val mo = c.get(java.util.Calendar.MONTH) + 1
+        Ingest.handle(ctx, "בוצעה עסקה\nב-KSP נצרת בסך ₪3490 בכרטיס ויזה 1234, פרטים", now - 3600000, Src.NOTIF_CAL, "cal", "")
+        assertEquals(1, db.query("type=? AND amount=3490", arrayOf(Types.EXPENSE)).size)
+        Ingest.handle(ctx, "היי, בכרטיס ויזה H&O המסתיים ב-1234 קיבלנו בקשה לעסקת תשלומים ב-$d/$mo בKSP נצרת ב-10 תשלומים בסך 3490 שח.", now - 3000000, Src.SMS, "CAL")
+        assertEquals(0, db.query("type=? AND amount=3490", arrayOf(Types.EXPENSE)).size)
+        assertEquals(10, Plans.all(db).single().count)
+        // manual conversion
+        reset()
+        Ingest.handle(ctx, "בוצעה עסקה\nב-KSP נצרת בסך ₪3490 בכרטיס ויזה 1234, פרטים", now - 3600000, Src.NOTIF_CAL, "cal", "")
+        val t = db.query("amount=3490").single()
+        Plans.fromPurchase(ctx, t, 12)
+        assertEquals(Types.PLAN, db.byId(t.id)!!.type)
+        // statement with "ב-12 תשלומים" later lands on the same plan
+        Importers.commit(ctx, listOf(ImportRow(t.ts, 291.0, Types.EXPENSE, "KSP נצרת", "", card = "1234", installments = 12, instN = 1, total = 3490.0)))
+        assertEquals(1, Plans.all(db).size)
+    }
 }

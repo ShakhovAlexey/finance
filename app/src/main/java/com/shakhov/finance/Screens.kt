@@ -62,7 +62,9 @@ fun EditDialog(orig: Tx, onClose: () -> Unit) {
     var showRaw by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showSplit by remember { mutableStateOf(false) }
+    var showPlan by remember { mutableStateOf(false) }
     if (showSplit) { SplitDialog(orig) { showSplit = false; onClose() }; return }
+    if (showPlan) { MakePlanDialog(orig) { showPlan = false; onClose() }; return }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f), shape = MaterialTheme.shapes.large) {
@@ -86,6 +88,8 @@ fun EditDialog(orig: Tx, onClose: () -> Unit) {
                 if (orig.type != Types.SAVE) CategoryPicker(type, cat) { cat = it }
                 if (!isNew && orig.type == Types.EXPENSE && !orig.grp.startsWith("plan:"))
                     TextButton(onClick = { showSplit = true }) { Text("Выделить часть в другую категорию") }
+                if (!isNew && orig.type == Types.EXPENSE && orig.grp.isEmpty())
+                    TextButton(onClick = { showPlan = true }) { Text("Это рассрочка (תשלומים)") }
                 OutlinedTextField(merchant, { merchant = it }, label = { Text("Магазин / получатель") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(ru, { ru = it }, label = { Text("По-русски") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(note, { note = it }, label = { Text("Заметка") }, modifier = Modifier.fillMaxWidth())
@@ -459,8 +463,10 @@ fun QuickMenu(t: Tx, onClose: () -> Unit, onEdit: () -> Unit) {
     val ctx = LocalContext.current
     val db = remember { Db.get(ctx) }
     var split by remember { mutableStateOf(false) }
+    var asPlan by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     if (split) { SplitDialog(t) { split = false; onClose() }; return }
+    if (asPlan) { MakePlanDialog(t) { asPlan = false; onClose() }; return }
     AlertDialog(onDismissRequest = onClose,
         title = { Text("${t.merchantRu.ifEmpty { t.merchant }.ifEmpty { t.category }} · ${fmtMoney(t.amount, t.currency)}", fontSize = 16.sp) },
         text = {
@@ -474,6 +480,7 @@ fun QuickMenu(t: Tx, onClose: () -> Unit, onEdit: () -> Unit) {
                     }
                 }
                 if (t.type == Types.EXPENSE && !t.grp.startsWith("plan:")) OutlinedButton(onClick = { split = true }, Modifier.fillMaxWidth()) { Text("Выделить часть в другую категорию") }
+                if (t.type == Types.EXPENSE && t.grp.isEmpty()) OutlinedButton(onClick = { asPlan = true }, Modifier.fillMaxWidth()) { Text("Это рассрочка (תשלומים)") }
                 OutlinedButton(onClick = onEdit, Modifier.fillMaxWidth()) { Text("Подробнее / изменить") }
                 OutlinedButton(onClick = { confirmDelete = true }, Modifier.fillMaxWidth()) { Text("Удалить", color = Red) }
             }
@@ -539,4 +546,30 @@ fun CategoriesDialog(onClose: () -> Unit) {
             }) { Text(if (confirmDel) "Удалить" else "Сохранить") }
         }, dismissButton = { TextButton(onClick = { edit = null }) { Text("Отмена") } })
     }
+}
+
+/** Turns a purchase recorded as one expense into installments: only the monthly payment counts from now on. */
+@Composable
+fun MakePlanDialog(t: Tx, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var count by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onClose, title = { Text("Покупка в рассрочку") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${t.merchantRu.ifEmpty { t.merchant }} · ${fmtMoney(t.amount)}", fontSize = 13.sp)
+            OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, label = { Text("Сколько платежей") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            val c = count.toIntOrNull() ?: 0
+            if (c > 1) {
+                val p = Plan(name = "", total = t.amount, count = c)
+                Text("≈ ${fmtMoney(Plans.payment(p, 2))} в месяц (первый ${fmtMoney(Plans.payment(p, 1))}), списание в день расчёта Cal",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }, confirmButton = {
+        TextButton(onClick = {
+            val c = count.toIntOrNull() ?: 0
+            if (c < 2) { Toast.makeText(ctx, "Минимум 2 платежа", Toast.LENGTH_SHORT).show(); return@TextButton }
+            Plans.fromPurchase(ctx, t, c); Backup.schedule(ctx); onClose()
+        }) { Text("Сделать рассрочкой") }
+    }, dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } })
 }

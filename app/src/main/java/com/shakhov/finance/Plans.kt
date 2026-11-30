@@ -208,6 +208,12 @@ object Plans {
         var isNew = false
         if (p == null) {
             val total = if (r.total > 0) r.total else r.amount * r.installments
+            val known = db.query("type=? AND grp='' AND ts BETWEEN ? AND ?", arrayOf(Types.EXPENSE, (r.ts - 3 * Db.DAY).toString(), (r.ts + 3 * Db.DAY).toString()))
+                .firstOrNull { abs(it.amount - total) < 0.5 && Parsers.sameMerchant(it.merchant, r.merchant) }
+            if (known != null) { known.src = known.src or Src.STATEMENT; db.update(known); p = fromPurchase(ctx, known, r.installments) }
+        }
+        if (p == null) {
+            val total = if (r.total > 0) r.total else r.amount * r.installments
             // purchase date from the statement row (Cal lists installment lines with the original purchase date)
             val t = Tx(ts = r.ts, amount = total, type = Types.EXPENSE, merchant = r.merchant, card = r.card, src = Src.STATEMENT,
                 note = "покупка в рассрочку, ${r.installments} платежей")
