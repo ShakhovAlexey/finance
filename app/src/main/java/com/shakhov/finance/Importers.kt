@@ -221,47 +221,60 @@ object Importers {
     }
 
     fun pdfText(text: String): List<ImportRow> {
-        data class L(val ts: Long, val amount: Double, val balance: Double?, val desc: String)
+        // one line = date, description, operation amount, running balance (column order differs between bank layouts)
+        data class L(val ts: Long, val nums: List<Double>, val marked: Double?, val desc: String, val flag: Int)
         val reBal = Regex("₪\\s?(-?\\d{1,3}(?:,\\d{3})*\\.\\d{2})|(-?\\d{1,3}(?:,\\d{3})*\\.\\d{2})\\s?₪")
         val lines = text.lines().mapNotNull { raw ->
             val line = Parsers.clean(raw)
             val d = reD.find(line) ?: return@mapNotNull null
-            // the running balance is printed with ₪ (Hapoalim); the other number is the operation
             val balM = reBal.find(line)
-            val balance = balM?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).replace(",", "").toDouble() }
+            val marked = balM?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).replace(",", "").toDouble() }
             var rest = line
             if (balM != null) rest = rest.replace(balM.value, " ")
             val nums = reA.findAll(rest).map { m ->
                 val v = m.value; val neg = v.startsWith("-") || v.endsWith("-")
                 v.trim('-').replace(",", "").toDouble() * if (neg) -1 else 1
             }.toList()
-            if (nums.isEmpty()) return@mapNotNull null
-            // without a ₪ mark: last number is the balance when there are two
-            val (amount, bal) = if (balance != null) nums.first() to balance
-                else if (nums.size >= 2) nums.first() to nums.last() else nums.first() to null
+            if (nums.isEmpty() && marked == null) return@mapNotNull null
             var desc = rest
             reD.findAll(line).forEach { desc = desc.replace(it.value, " ") }
             reA.findAll(rest).forEach { desc = desc.replace(it.value, " ") }
             desc = desc.replace(Regex("##|₪"), " ").replace(Regex("\\b\\d{3,}\\b"), " ").replace(Regex("\\s+"), " ").trim()
+            // Hapoalim marks the column: a lone 1 = credit (זכות), 2 = debit (חובה)
+            var flag = 0
+            Regex("(?:^|\\s)([12])$").find(desc)?.let { flag = it.groupValues[1].toInt(); desc = desc.substring(0, it.range.first).trim() }
+            if (flag == 0) Regex("^([12])\\s").find(desc)?.let { flag = it.groupValues[1].toInt(); desc = desc.substring(it.range.last + 1).trim() }
             if (reversedHints.any { desc.contains(it) }) desc = desc.split(" ").reversed().joinToString(" ") { it.reversed() }
-            L(Importers.parseDate(d.value) ?: return@mapNotNull null, abs(amount), bal, desc)
+            L(Importers.parseDate(d.value) ?: return@mapNotNull null, nums, marked, desc, flag)
         }
+        // which number is the balance? try both orders, keep the one where balances move by the amounts
+        fun split(l: L, firstIsBalance: Boolean): Pair<Double, Double?> = when {
+            l.marked != null -> abs(l.nums.firstOrNull() ?: 0.0) to l.marked
+            l.nums.size >= 2 -> if (firstIsBalance) abs(l.nums.last()) to l.nums.first() else abs(l.nums.first()) to l.nums.last()
+            else -> abs(l.nums.first()) to null
+        }
+        fun typeAt(i: Int, fb: Boolean): String? {
+            val (amt, bal) = split(lines[i], fb); bal ?: return null
+            val prev = lines.getOrNull(i - 1)?.let { split(it, fb).second }
+            val next = lines.getOrNull(i + 1)?.let { split(it, fb).second }
+            return when {
+                prev != null && abs(bal - prev - amt) < 0.01 -> Types.INCOME
+                prev != null && abs(prev - bal - amt) < 0.01 -> Types.EXPENSE
+                next != null && abs(bal - next - amt) < 0.01 -> Types.INCOME
+                next != null && abs(next - bal - amt) < 0.01 -> Types.EXPENSE
+                else -> null
+            }
+        }
+        val scoreLast = lines.indices.count { typeAt(it, false) != null }
+        val scoreFirst = lines.indices.count { typeAt(it, true) != null }
+        val firstIsBalance = scoreFirst > scoreLast
         val out = mutableListOf<ImportRow>()
         lines.forEachIndexed { i, l ->
-            val amt = l.amount
-            var type: String? = null
-            if (l.balance != null) {
-                val prev = lines.getOrNull(i - 1)?.balance
-                val next = lines.getOrNull(i + 1)?.balance
-                type = when {
-                    prev != null && abs(l.balance - prev - amt) < 0.01 -> Types.INCOME
-                    prev != null && abs(prev - l.balance - amt) < 0.01 -> Types.EXPENSE
-                    next != null && abs(l.balance - next - amt) < 0.01 -> Types.INCOME
-                    next != null && abs(next - l.balance - amt) < 0.01 -> Types.EXPENSE
-                    else -> null
-                }
-            }
-            if (type == null) type = if (listOf("משכורת", "זיכוי", "העברה מ", "הפקדה").any { l.desc.contains(it) }) Types.INCOME else Types.EXPENSE
+            val (amt, _) = split(l, firstIsBalance)
+            if (amt <= 0) return@forEachIndexed
+            var type = typeAt(i, firstIsBalance)
+                ?: when (l.flag) { 1 -> Types.INCOME; 2 -> Types.EXPENSE; else -> null }
+                ?: if (listOf("משכורת", "זיכוי", "העברה מ", "הפקדה").any { l.desc.contains(it) }) Types.INCOME else Types.EXPENSE
             if (type == Types.EXPENSE && listOf("כאל", "ויזה", "ישראכרט", "כרטיסי אשראי", "אמריקן").any { l.desc.contains(it) } && !Max.isMax(l.desc)) type = Types.TRANSFER
             val row = ImportRow(l.ts, amt, type, l.desc, "")
             if (type == Types.TRANSFER) row.reason = "погашение карты — не расход"
@@ -321,6 +334,11 @@ object Importers {
             db.query("ts>=? AND ts<? AND (src & ?)!=0 AND (card=? OR card='' OR (grp!='' AND grp NOT LIKE 'plan:%'))", arrayOf(from.toString(), to.toString(), Src.STATEMENT.toString(), card))
                 .forEach { t -> if (t.src == Src.STATEMENT) db.delete(t.id) else { t.src = t.src and Src.STATEMENT.inv(); db.update(t) } }
         }
+        rows.filter { it.card.isEmpty() && it.include }.takeIf { it.isNotEmpty() }?.let { rs ->
+            val from = dayStart(rs.minOf { it.ts }); val to = dayStart(rs.maxOf { it.ts }) + Db.DAY
+            db.query("ts>=? AND ts<? AND (src & ?)!=0 AND card=''", arrayOf(from.toString(), to.toString(), Src.STATEMENT.toString()))
+                .forEach { t -> if (t.src == Src.STATEMENT) db.delete(t.id) else { t.src = t.src and Src.STATEMENT.inv(); db.update(t) } }
+        }
         rows.filter { it.card.isNotEmpty() && it.installments > 0 }.forEach { r ->
             db.query("grp LIKE 'plan:%' AND (src & ?)!=0 AND card=?", arrayOf(Src.STATEMENT.toString(), r.card))
                 .forEach { t -> t.src = t.src and Src.STATEMENT.inv(); db.update(t) }
@@ -335,6 +353,8 @@ object Importers {
             if (r.type == Types.INCOME && r.merchant.contains("משכורת")) t.category = "Зарплата"
             val (saved, isNew) = Db.get(ctx).addOrMerge(t)
             if (isNew) { n++; newIds?.add(saved.id) }
+            // the employer's name in the bank statement → «Зарплата» next time
+            if (!isNew && saved.category == "Зарплата" && r.merchant.isNotBlank()) db.setRule(Parsers.merchantKey(r.merchant), null, "Зарплата")
         }
         Transfers.link(ctx)
         Backup.schedule(ctx)
@@ -365,7 +385,7 @@ object Transfers {
             .forEach { it.type = Types.EXPENSE; it.category = ALIMONY; if (it.merchantRu.isEmpty() || it.merchantRu == "Перевод между счетами") it.merchantRu = ALIMONY_RU; db.update(it) }
         // 2) the debit side of a move between own accounts
         val outs = db.query("ts>? AND type IN (?,?)", arrayOf(since.toString(), Types.EXPENSE, Types.TRANSFER))
-            .filter { it.card.isEmpty() && it.category != ALIMONY && (it.merchant.contains("העברה") || it.raw.contains("הועבר מחשבונך")) }
+            .filter { it.card.isEmpty() && it.category != ALIMONY && (it.merchant.contains("העברה") || it.merchant.contains("Transfer", true) || it.raw.contains("הועבר מחשבונך")) }
         val credits = db.query("ts>? AND card='' AND account!='' AND (category=? OR (type=? AND category='Поступления') OR category='Перевод между счетами')",
             arrayOf(since.toString(), ALIMONY, Types.INCOME))
         credits.forEach { c ->

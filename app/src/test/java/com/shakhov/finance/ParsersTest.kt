@@ -77,4 +77,23 @@ class ParsersTest {
         assertEquals(Types.TRANSFER, (Parsers.parse("♦️ 12-345:\nחשבונך חויב בסך 5,488.56 ש\"ח לטובת כאל") as Parsers.Result.T).p.type)
         assertEquals(listOf(200.0, 1000.0, 5000.0, 9.0), r.map { it.amount })
     }
+
+    @Test fun bankLayoutBalanceFirst() {
+        val lines = listOf(
+            "10,000.00 200.00 כרטיסי אשראי ל 2 18/11/2026",
+            "10,200.00 1,000.00 Check 2 10/11/2026",
+            "11,200.00 868.62 מקס 2 10/11/2026",
+            "12,068.62 3,000.00 Transfer - mobile 2 10/11/2026",
+            "15,068.62 9,000.00 תמה גרופ 1 09/11/2026",
+            "6,068.62 89.00 משרד הבינוי וה 1 03/11/2026",
+            "5,979.62 4,000.00 כרטיסי אשראי ל 2 02/11/2026"
+        )
+        val r = Importers.pdfText(lines.joinToString("\n"))
+        assertEquals(listOf(200.0, 1000.0, 868.62, 3000.0, 9000.0, 89.0, 4000.0), r.map { it.amount })
+        assertEquals(listOf(Types.TRANSFER, Types.EXPENSE, Types.EXPENSE, Types.EXPENSE, Types.INCOME, Types.INCOME, Types.TRANSFER), r.map { it.type })
+        assertEquals("תמה גרופ", r[4].merchant)
+        // same lines with amount first
+        val r2 = Importers.pdfText(lines.joinToString("\n") { l -> val p = l.split(" "); (listOf(p[1], p[0]) + p.drop(2)).joinToString(" ") })
+        assertEquals(r.map { it.amount }, r2.map { it.amount }); assertEquals(r.map { it.type }, r2.map { it.type })
+    }
 }

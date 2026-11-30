@@ -99,6 +99,12 @@ object Migrate {
         if (!p.getBoolean("repair_v7", false)) { Repair.run(ctx); p.edit().putBoolean("repair_v7", true).apply() }
         Transfers.link(ctx)
         if (!p.getBoolean("wallet_tokens_v15", false)) { Repair.walletTokens(ctx); p.edit().putBoolean("wallet_tokens_v15", true).apply() }
+        if (!p.getBoolean("bank_balance_v17", false)) {
+            // bank lines from 1.0.16 and earlier where the running balance was read as the amount ("תמה גרופ 1", "Check 2")
+            val db = Db.get(ctx)
+            db.query("src=? AND card=''", arrayOf(Src.STATEMENT.toString())).filter { Regex("\\s[12]$").containsMatchIn(it.merchant) }.forEach { db.delete(it.id) }
+            p.edit().putBoolean("bank_balance_v17", true).apply(); db.changed()
+        }
         if (!p.getBoolean("seed_cards_v16", false)) {
             // the old table used the Google Wallet number of the card (8891) — put the real card
             val db = Db.get(ctx)
