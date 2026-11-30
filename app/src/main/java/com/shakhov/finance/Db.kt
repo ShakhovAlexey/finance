@@ -106,6 +106,14 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "finance.db",
      * Adds a transaction or merges it into the same purchase already known from another channel
      * (e.g. Cal SMS + Cal push + Wallet push + statement line). Returns the stored tx and whether it was new.
      */
+    /** Cal SMS sometimes rounds to whole shekels (538 instead of 538,68). */
+    fun sameAmount(a: Tx, b: Tx): Boolean {
+        if (abs(a.amount - b.amount) < 0.005) return true
+        val sms = if (a.src == Src.SMS) a else if (b.src == Src.SMS) b else return false
+        return sms.amount == Math.floor(sms.amount) && abs(a.amount - b.amount) < 1 &&
+            a.merchant.isNotBlank() && b.merchant.isNotBlank() && Parsers.sameMerchant(a.merchant, b.merchant)
+    }
+
     @Synchronized
     fun addOrMerge(t: Tx): Pair<Tx, Boolean> {
         if (t.hash.isNotEmpty()) {
@@ -129,7 +137,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "finance.db",
                 // a statement line must be the same shop (Wallet uses English names, so it is exempt)
                 (t.src != Src.STATEMENT || c.src and Src.NOTIF_WALLET != 0 || Parsers.sameMerchant(c.merchant, t.merchant))
         }
-        val single = cands.filter { abs(it.amount - t.amount) < 0.005 }
+        val single = cands.filter { sameAmount(it, t) }
             // money arriving on the joint account is not the same record as the transfer that sent it
             .filter { it.category != Transfers.ALIMONY || Transfers.isCredit(t) }
             .filter {
@@ -154,6 +162,8 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "finance.db",
             if (single.merchantRu.isEmpty()) single.merchantRu = t.merchantRu
             if (t.src and (Src.SMS or Src.NOTIF_CAL or Src.NOTIF_WALLET) != 0 && single.src and Src.STATEMENT == 0) single.ts = t.ts
             if (t.src and Src.STATEMENT != 0 && single.src and Src.PLAN != 0) single.amount = t.amount
+            // rounded SMS amount gives way to the exact one
+            if (abs(single.amount - t.amount) >= 0.005 && t.src != Src.SMS) single.amount = t.amount
             if (t.category == "Зарплата") single.category = t.category
             if (t.note.isNotEmpty() && !single.note.contains(t.note)) single.note = listOf(single.note, t.note).filter { it.isNotEmpty() }.joinToString("; ")
             single.raw = listOf(single.raw, t.raw).filter { it.isNotEmpty() }.joinToString("\n———\n").take(4000)
@@ -161,7 +171,8 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "finance.db",
             return single to false
         }
         // Split receipt groups (one card payment split into several categories)
-        val groups = cands.filter { it.grp.isNotEmpty() && !it.grp.startsWith("plan:") && abs(it.grpTotal - t.amount) < 0.005 }.groupBy { it.grp }
+        val groups = cands.filter { it.grp.isNotEmpty() && !it.grp.startsWith("plan:") && (abs(it.grpTotal - t.amount) < 0.005 ||
+            (t.src == Src.SMS && t.amount == Math.floor(t.amount) && abs(it.grpTotal - t.amount) < 1 && Parsers.sameMerchant(it.merchant, t.merchant))) }.groupBy { it.grp }
         groups.values.firstOrNull()?.let { g ->
             g.forEach { it.src = it.src or t.src; if (it.card.isEmpty()) it.card = t.card; update(it) }
             changed(); return g.first() to false

@@ -117,4 +117,27 @@ class FeaturesTest {
         val b = Tx(ts = m + Db.DAY, amount = 30.0, category = "Продукты", src = Src.MANUAL); db.insert(b)
         assertTrue(Budget.limitAlert(ctx, b)!!.contains("превышен"))
     }
+
+    @Test fun walletTokenColumnAndRoundedSms() {
+        reset(); val db = Db.get(ctx)
+        val y = dayStart(System.currentTimeMillis()) - 2 * Db.DAY
+        val d = java.util.Calendar.getInstance().apply { timeInMillis = y }
+        val date = "%02d/%02d/%d".format(d.get(java.util.Calendar.DAY_OF_MONTH), d.get(java.util.Calendar.MONTH) + 1, d.get(java.util.Calendar.YEAR))
+        Ingest.handle(ctx, "בוצעה עסקה\nב-סטופ בסך ₪47 בכרטיס ויזה 1234, פרטים", y + 10 * 3600000L, Src.NOTIF_CAL, "cal", "")
+        // Cal SMS with a rounded amount for a 538,68 purchase
+        Ingest.handle(ctx, "היי, בכרטיס ויזה H&O המסתיים ב-1234 קיבלנו בקשה לעסקה ב-$date במרכזה בסך 538 שח.", y + 11 * 3600000L, Src.SMS, "CAL")
+        val rows = Importers.table(listOf(
+            listOf("פירוט עסקאות לכרטיס ויזה המסתיים ב-1234"),
+            listOf("תאריך עסקה", "שם בית עסק", "סכום עסקה", "סכום חיוב", "סוג עסקה", "ענף", "הערות", "4 ספרות אחרונות של כרטיס דיגיטלי"),
+            listOf(date, "סטופ", "47", "47", "רגילה", "מזון ומשקאות", "", "8891"),
+            listOf(date, "מרכזה", "538.68", "538.68", "רגילה", "מזון ומשקאות", "", "3328"),
+            listOf(date, "KSP נצרת", "2579", "266", "תשלומים", "", "עסקה ב-10 תשלומים", "8891")
+        ))
+        assertTrue(rows.all { it.card == "1234" })
+        assertEquals(10, rows[2].installments); assertEquals(1, rows[2].instN)
+        Importers.commit(ctx, rows)
+        assertEquals(1, db.query("amount=47").size)
+        assertEquals(0, db.query("amount=538").size); assertEquals(1, db.query("amount=538.68").size)
+        assertEquals(1, Plans.all(db).size)
+    }
 }

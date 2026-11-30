@@ -167,14 +167,17 @@ object Importers {
             if (amt == 0.0) continue
             val note = (if (noteC >= 0) r.getOrNull(noteC) ?: "" else "").trim()
             val inst = reInst.find(note)
+            // "עסקה ב-10 תשלומים" without "מתוך" = the first payment of a new installment purchase
+            val firstOf = if (inst == null) Regex("ב-?\\s*(\\d+)\\s*תשלומים").find(note)?.groupValues?.get(1)?.toIntOrNull() else null
             val merchant = (if (merchC >= 0) r.getOrNull(merchC) ?: "" else "").trim()
             out += ImportRow(
                 ts = ts, amount = abs(amt), type = if (amt < 0) Types.INCOME else Types.EXPENSE,
                 merchant = merchant,
-                note = if (inst != null) "рассрочка: платёж ${inst.groupValues[1]} из ${inst.groupValues[2]}" else note,
-                card = (if (cardC >= 0) r.getOrNull(cardC)?.filter(Char::isDigit)?.takeLast(4) else null)?.takeIf { it.length == 4 } ?: card,
-                installments = inst?.groupValues?.get(2)?.toIntOrNull() ?: 0,
-                instN = inst?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+                note = if (inst != null) "рассрочка: платёж ${inst.groupValues[1]} из ${inst.groupValues[2]}" else if (firstOf != null) "рассрочка: платёж 1 из $firstOf" else note,
+                // the card in the file header is the real card; a per-row number is often the Google Wallet token (8891, 3328…)
+                card = card.ifEmpty { (if (cardC >= 0) r.getOrNull(cardC)?.filter(Char::isDigit)?.takeLast(4) else null)?.takeIf { it.length == 4 } ?: "" },
+                installments = inst?.groupValues?.get(2)?.toIntOrNull() ?: firstOf ?: 0,
+                instN = inst?.groupValues?.get(1)?.toIntOrNull() ?: if (firstOf != null) 1 else 0,
                 total = if (totC >= 0) abs(parseAmount(r.getOrNull(totC) ?: "") ?: 0.0) else 0.0,
                 branch = if (branchC >= 0) r.getOrNull(branchC) ?: "" else "",
                 kind = if (kindC >= 0) r.getOrNull(kindC) ?: "" else ""

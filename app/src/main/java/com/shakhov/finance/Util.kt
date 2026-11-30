@@ -98,6 +98,7 @@ object Migrate {
         }
         if (!p.getBoolean("repair_v7", false)) { Repair.run(ctx); p.edit().putBoolean("repair_v7", true).apply() }
         Transfers.link(ctx)
+        if (!p.getBoolean("wallet_tokens_v15", false)) { Repair.walletTokens(ctx); p.edit().putBoolean("wallet_tokens_v15", true).apply() }
         if (!p.getBoolean("plan_dups_v12", false)) {
             // old statement imports left the full installment price as a normal expense next to the plan
             val db = Db.get(ctx)
@@ -228,8 +229,49 @@ class BackupWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
     override fun doWork(): Result = if (Backup.write(applicationContext)) Result.success() else Result.retry()
 }
 
-/** Fixes data recorded by earlier versions (Cal pushes without shop, double pushes, statement vs split receipt, installment amounts). */
+/** Fixes data recorded by earlier versions (Cal pushes without shop, double pushes, wallet tokens, installment amounts). */
 object Repair {
+    /**
+     * A Cal export put Google Wallet token numbers (8891, 3328…) in place of the card, so statement lines did not merge
+     * with the purchases already known by SMS / push. Merge them back, drop rounded-SMS doubles, fix installment rows.
+     */
+    fun walletTokens(ctx: Context) {
+        val db = Db.get(ctx)
+        val live = Src.SMS or Src.NOTIF_CAL or Src.NOTIF_WALLET or Src.NOTIF_OTHER
+        val realCards = db.query("(src & ?)!=0 AND card!=''", arrayOf(live.toString())).groupingBy { it.card }.eachCount()
+        val main = realCards.maxByOrNull { it.value }?.key ?: return
+        val gone = mutableSetOf<Long>()
+        db.query("src=? AND card!='' AND card NOT IN (${realCards.keys.joinToString(",") { "'$it'" }})", arrayOf(Src.STATEMENT.toString()), "ts ASC").forEach { t ->
+            val twin = db.query("id!=? AND type=? AND ts BETWEEN ? AND ? AND card IN ('$main','')", arrayOf(t.id.toString(), t.type,
+                (t.ts - Db.DAY - Db.DAY / 2).toString(), (t.ts + Db.DAY + Db.DAY / 2).toString()))
+                .filter { it.id !in gone && (abs(it.amount - t.amount) < 0.005 || (it.grp.isNotEmpty() && abs(it.grpTotal - t.amount) < 0.005)) && Parsers.sameMerchant(it.merchant, t.merchant) }
+                .minByOrNull { (if (it.src and Src.STATEMENT != 0) 10 * Db.DAY else 0L) + abs(it.ts - t.ts) }
+            if (twin != null) {
+                val group = if (twin.grp.isNotEmpty() && !twin.grp.startsWith("plan:")) db.query("grp=?", arrayOf(twin.grp)) else listOf(twin)
+                group.forEach { it.src = it.src or Src.STATEMENT; db.update(it) }
+                db.delete(t.id); gone += t.id
+            } else {
+                // first payment of an installment purchase that is already a plan
+                val plan = Plans.all(db).firstOrNull { Parsers.merchantKey(it.merchant) == Parsers.merchantKey(t.merchant) && abs(Plans.payment(it, 1) - t.amount) < 0.005 }
+                if (plan != null && t.note.contains("תשלומים")) { db.delete(t.id); gone += t.id }
+                else { t.card = main; db.update(t) }
+            }
+        }
+        // rounded SMS (538) next to the exact amount (538,68)
+        db.query("src=? AND type=?", arrayOf(Src.SMS.toString(), Types.EXPENSE)).filter { it.amount == Math.floor(it.amount) && it.grp.isEmpty() }.forEach { sms ->
+            val twin = db.query("id!=? AND type=? AND ts BETWEEN ? AND ?", arrayOf(sms.id.toString(), Types.EXPENSE,
+                (sms.ts - Db.DAY).toString(), (sms.ts + Db.DAY).toString()))
+                .firstOrNull { o -> val amt = if (o.grp.isNotEmpty() && !o.grp.startsWith("plan:")) o.grpTotal else o.amount
+                    abs(amt - sms.amount) in 0.005..0.999 && Parsers.sameMerchant(o.merchant, sms.merchant) && o.src and Src.SMS == 0 }
+            if (twin != null) {
+                val group = if (twin.grp.isNotEmpty() && !twin.grp.startsWith("plan:")) db.query("grp=?", arrayOf(twin.grp)) else listOf(twin)
+                group.forEach { it.src = it.src or Src.SMS; db.update(it) }
+                db.delete(sms.id)
+            }
+        }
+        db.changed()
+    }
+
     fun run(ctx: Context) {
         val db = Db.get(ctx)
         // 1) Cal pushes recorded without shop/card: read them again
