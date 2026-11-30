@@ -95,6 +95,7 @@ object Dict {
             kind == Parsers.Kind.REFUND -> "Возврат"
             kind == Parsers.Kind.CASH -> "Наличные"
             kind == Parsers.Kind.CARD_BILL -> "Погашение карты"
+            kind == Parsers.Kind.CHECK -> db.rule(Parsers.merchantKey("שיק"))?.second?.takeIf { it.isNotEmpty() } ?: "Другое"
             else -> merchantCategory(ctx, t.merchant) ?: "Другое"
         }
     }

@@ -47,7 +47,7 @@ object Prefs {
     }
 
     /** Settings that must survive a restore from the Google Drive copy. */
-    private val exported = listOf("cats_custom", "goals", "limits", "jointAccount", "calDay")
+    private val exported = listOf("cats_custom", "goals", "limits", "jointAccount", "calDay", "transfersAreAlimony")
     private val exportedSets = listOf("cats_hidden", "ignoredSigs", "pkgs")
 
     fun export(ctx: Context): JSONObject {
@@ -60,7 +60,7 @@ object Prefs {
     fun import(ctx: Context, o: JSONObject?) {
         if (o == null) return
         val e = get(ctx).edit()
-        exported.forEach { k -> if (o.has(k)) { val v = o.get(k); if (v is Int) e.putInt(k, v) else e.putString(k, v.toString()) } }
+        exported.forEach { k -> if (o.has(k)) { val v = o.get(k); when (v) { is Int -> e.putInt(k, v); is Boolean -> e.putBoolean(k, v); else -> e.putString(k, v.toString()) } } }
         exportedSets.forEach { k -> o.optJSONArray(k)?.let { a -> e.putStringSet(k, (0 until a.length()).map { a.getString(it) }.toSet()) } }
         e.apply()
         Cats.load(ctx)
@@ -99,6 +99,16 @@ object Migrate {
         if (!p.getBoolean("repair_v7", false)) { Repair.run(ctx); p.edit().putBoolean("repair_v7", true).apply() }
         Transfers.link(ctx)
         if (!p.getBoolean("wallet_tokens_v15", false)) { Repair.walletTokens(ctx); p.edit().putBoolean("wallet_tokens_v15", true).apply() }
+        if (!p.getBoolean("rent_alimony_v19", false)) {
+            // user rules (30.11): checks are rent; mobile transfers from the main account are alimony
+            val db = Db.get(ctx)
+            listOf("שיק", "Check", "צ'ק").forEach { db.setRule(Parsers.merchantKey(it), "Аренда (чек)", "Аренда") }
+            db.query("type=? AND card=''", arrayOf(Types.EXPENSE)).filter { t ->
+                t.note.startsWith("чек") || Parsers.merchantKey(t.merchant) in listOf("שיק", "check", "צ ק")
+            }.forEach { it.category = "Аренда"; it.merchantRu = "Аренда (чек)"; db.update(it) }
+            p.edit().putBoolean("transfersAreAlimony", true).putBoolean("rent_alimony_v19", true).apply()
+            Transfers.link(ctx); db.changed()
+        }
         if (!p.getBoolean("bank_balance_v17", false)) {
             // bank lines from 1.0.16 and earlier where the running balance was read as the amount ("תמה גרופ 1", "Check 2")
             val db = Db.get(ctx)

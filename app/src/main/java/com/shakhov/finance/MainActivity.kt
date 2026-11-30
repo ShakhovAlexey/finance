@@ -616,6 +616,18 @@ fun SetupScreen() {
                 Text(if (acc.isEmpty()) "Нет общего счёта" else "Счёт $acc")
             }
         }
+        if (joint.isNotEmpty()) {
+            var trAl by remember { mutableStateOf(prefs.getBoolean("transfersAreAlimony", false)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Переводы с основного счёта («Transfer - mobile», «העברה») — тоже алименты", Modifier.weight(1f), fontSize = 13.sp)
+                Switch(trAl, onCheckedChange = {
+                    trAl = it; prefs.edit().putBoolean("transfersAreAlimony", it).apply()
+                    if (!it) Db.get(ctx).query("category=? AND card='' AND account=''", arrayOf(Transfers.ALIMONY))
+                        .forEach { t -> t.category = "Другое"; Db.get(ctx).update(t) }
+                    Transfers.link(ctx); Backup.schedule(ctx)
+                })
+            }
+        }
         HorizontalDivider()
         Text("Облачная копия", fontWeight = FontWeight.Bold)
         val bu = remember(tick, v) { Backup.uri(ctx) }

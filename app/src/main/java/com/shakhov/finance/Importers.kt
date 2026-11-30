@@ -397,6 +397,13 @@ object Transfers {
             o.type = Types.TRANSFER; o.category = "Перевод между счетами"; db.update(o)
             if (c.category != ALIMONY) { c.type = Types.TRANSFER; c.category = "Перевод между счетами"; db.update(c) }
         }
+        // 3) mobile transfers out of the main account with no matching credit = alimony (the user's rule), when a joint account is set
+        if (joint.isNotEmpty() && Prefs.get(ctx).getBoolean("transfersAreAlimony", false)) {
+            val linked = db.query("ts>? AND type=? AND category='Перевод между счетами'", arrayOf(since.toString(), Types.TRANSFER)).map { it.id }.toSet()
+            outs.filter { it.type == Types.EXPENSE && it.id !in linked && it.account != joint }.forEach {
+                it.category = ALIMONY; it.merchantRu = ALIMONY_RU; db.update(it)
+            }
+        }
         db.changed()
     }
 
