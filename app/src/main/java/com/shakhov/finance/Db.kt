@@ -120,6 +120,19 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "finance.db",
             if (seen(t.hash)) return t to false
             markSeen(t.hash)
         }
+        if (t.type == Types.EXPENSE && t.src and Src.PLAN == 0 && t.merchant.isNotBlank()) {
+            val m = monthStart(t.ts)
+            val monthlyIds = Plans.all(this).filter { it.source == Plans.MONTHLY && Parsers.sameMerchant(it.merchant, t.merchant) }.map { it.id }.toSet()
+            if (monthlyIds.isNotEmpty()) {
+                val planned = query("grp LIKE 'plan:%' AND src=? AND ts>=? AND ts<?", arrayOf(Src.PLAN.toString(), m.toString(), addMonths(m, 1).toString()))
+                    .firstOrNull { pp -> pp.grp.split(":").getOrNull(1)?.toLongOrNull() in monthlyIds && abs(pp.amount - t.amount) <= maxOf(1.0, pp.amount * 0.1) }
+                if (planned != null) {
+                    planned.src = planned.src or t.src; planned.amount = t.amount; planned.card = t.card.ifEmpty { planned.card }
+                    planned.raw = t.raw; update(planned); changed()
+                    return planned to false
+                }
+            }
+        }
         val wide = t.src and (Src.RECEIPT or Src.MANUAL or Src.PLAN) != 0
         val maxWindow = 5 * DAY
         // an expense may also be the full-price purchase of an installment plan (type plan)

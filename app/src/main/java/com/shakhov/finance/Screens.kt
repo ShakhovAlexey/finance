@@ -466,7 +466,9 @@ fun QuickMenu(t: Tx, onClose: () -> Unit, onEdit: () -> Unit) {
     var asPlan by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     if (split) { SplitDialog(t) { split = false; onClose() }; return }
+    var monthly by remember { mutableStateOf(false) }
     if (asPlan) { MakePlanDialog(t) { asPlan = false; onClose() }; return }
+    if (monthly) { MakeMonthlyDialog(t) { monthly = false; onClose() }; return }
     AlertDialog(onDismissRequest = onClose,
         title = { Text("${t.merchantRu.ifEmpty { t.merchant }.ifEmpty { t.category }} · ${fmtMoney(t.amount, t.currency)}", fontSize = 16.sp) },
         text = {
@@ -481,6 +483,7 @@ fun QuickMenu(t: Tx, onClose: () -> Unit, onEdit: () -> Unit) {
                 }
                 if (t.type == Types.EXPENSE && !t.grp.startsWith("plan:")) OutlinedButton(onClick = { split = true }, Modifier.fillMaxWidth()) { Text("Выделить часть в другую категорию") }
                 if (t.type == Types.EXPENSE && t.grp.isEmpty()) OutlinedButton(onClick = { asPlan = true }, Modifier.fillMaxWidth()) { Text("Это рассрочка (תשלומים)") }
+                if (t.type == Types.EXPENSE && t.grp.isEmpty()) OutlinedButton(onClick = { monthly = true }, Modifier.fillMaxWidth()) { Text("Повторяется каждый месяц") }
                 OutlinedButton(onClick = onEdit, Modifier.fillMaxWidth()) { Text("Подробнее / изменить") }
                 OutlinedButton(onClick = { confirmDelete = true }, Modifier.fillMaxWidth()) { Text("Удалить", color = Red) }
             }
@@ -571,5 +574,31 @@ fun MakePlanDialog(t: Tx, onClose: () -> Unit) {
             if (c < 2) { Toast.makeText(ctx, "Минимум 2 платежа", Toast.LENGTH_SHORT).show(); return@TextButton }
             Plans.fromPurchase(ctx, t, c); Backup.schedule(ctx); onClose()
         }) { Text("Сделать рассрочкой") }
+    }, dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } })
+}
+
+/** A charge that will repeat every month until a chosen month: shown on the 1st, the real charge replaces it. */
+@Composable
+fun MakeMonthlyDialog(t: Tx, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val next = addMonths(monthStart(t.ts), 1)
+    var last by remember { mutableLongStateOf(addMonths(next, 5)) }
+    var name by remember { mutableStateOf(t.merchantRu.ifEmpty { t.merchant }) }
+    var count = 0; run { var m = next; while (m <= last) { count++; m = addMonths(m, 1) } }
+    AlertDialog(onDismissRequest = onClose, title = { Text("Повторяется каждый месяц") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("Название (например, Гимнастика)") }, singleLine = true)
+            Text("${fmtMoney(t.amount)} · ${t.category}", fontSize = 13.sp)
+            Text("Последний платёж:", fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { if (last > next) last = addMonths(last, -1) }) { Text("−") }
+                Text(fmtDate(last, "LLLL yyyy").replaceFirstChar { it.uppercase() }, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.SemiBold)
+                OutlinedButton(onClick = { last = addMonths(last, 1) }) { Text("+") }
+            }
+            Text("$count платеж${if (count in 2..4) "а" else if (count == 1) "" else "ей"} с ${fmtDate(next, "LLLL").lowercase()}: 1-го числа сразу в расходах месяца, настоящее списание склеится с ним.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+        }
+    }, confirmButton = {
+        TextButton(onClick = { Plans.fromRecurring(ctx, t, last, name.trim()); Backup.schedule(ctx); onClose() }) { Text("Готово") }
     }, dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } })
 }

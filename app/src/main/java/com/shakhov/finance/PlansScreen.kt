@@ -157,7 +157,7 @@ fun PlanCard(p: Plan, now: Long, onClick: () -> Unit) {
                 val next = (1..p.count).firstOrNull { Plans.paymentTs(p, it) > now }
                 Text(
                     (if (next != null) "Следующий: ${fmtDate(Plans.paymentTs(p, next), "d MMMM")} · последний: ${fmtDate(Plans.paymentTs(p, p.count), "LLLL yyyy")}" else "Выплачено") +
-                        " · " + (if (p.source == Plans.CARD) "карта Cal${if (p.card.isNotEmpty()) " ${p.card}" else ""}" else "счёт в банке"),
+                        " · " + when (p.source) { Plans.CARD -> "карта Cal${if (p.card.isNotEmpty()) " ${p.card}" else ""}"; Plans.MONTHLY -> "каждый месяц, 1-го"; else -> "счёт в банке" },
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.outline
                 )
             }
@@ -191,9 +191,11 @@ fun PlanDialog(orig: Plan, onClose: () -> Unit) {
                 if (fromPurchase) Text("Покупка ${fmtDate(orig.purchaseTs, "d MMMM yyyy")} по карте Cal на ${fmtMoney(orig.total)}. Платежи — в день расчёта Cal.", fontSize = 13.sp)
                 else {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        SegmentedButton(source == Plans.BANK, { source = Plans.BANK }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Со счёта в банке") }
-                        SegmentedButton(source == Plans.CARD, { source = Plans.CARD }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("С карты Cal") }
+                        SegmentedButton(source == Plans.BANK, { source = Plans.BANK }, SegmentedButtonDefaults.itemShape(0, 3)) { Text("Счёт", fontSize = 12.sp) }
+                        SegmentedButton(source == Plans.CARD, { source = Plans.CARD }, SegmentedButtonDefaults.itemShape(1, 3)) { Text("Карта Cal", fontSize = 12.sp) }
+                        SegmentedButton(source == Plans.MONTHLY, { source = Plans.MONTHLY; byMonthly = true }, SegmentedButtonDefaults.itemShape(2, 3)) { Text("Каждый месяц", fontSize = 12.sp) }
                     }
+                    if (source == Plans.MONTHLY) Text("Платёж показывается 1-го числа, настоящее списание в любой день месяца склеится с ним.", fontSize = 12.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(byMonthly, { byMonthly = it }); Text("Знаю платёж в месяц (а не общую сумму)", fontSize = 13.sp)
                     }
@@ -248,7 +250,7 @@ fun PlanDialog(orig: Plan, onClose: () -> Unit) {
                 st.selectedDateMillis?.let { sel ->
                     val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = sel }
                     firstTs = Calendar.getInstance().apply {
-                        set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), utc.get(Calendar.DAY_OF_MONTH), 9, 0, 0); set(Calendar.MILLISECOND, 0)
+                        set(utc.get(Calendar.YEAR), utc.get(Calendar.MONTH), if (source == Plans.MONTHLY) 1 else utc.get(Calendar.DAY_OF_MONTH), 9, 0, 0); set(Calendar.MILLISECOND, 0)
                     }.timeInMillis
                 }
                 showDate = false

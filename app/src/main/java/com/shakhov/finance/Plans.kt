@@ -28,6 +28,8 @@ data class Plan(
 object Plans {
     const val CARD = "card"
     const val BANK = "bank"
+    /** Regular monthly bill (e.g. a kid's class): shown on the 1st, the real charge any day of that month replaces it. */
+    const val MONTHLY = "monthly"
 
     fun chargeDay(ctx: Context) = Prefs.get(ctx).getInt("calDay", 10)
 
@@ -103,6 +105,17 @@ object Plans {
     private fun tag(p: Plan, n: Int) = "plan:${p.id}:$n"
 
     // ---------- create / edit / delete ----------
+    /** «Повторяется каждый месяц»: from the month after [t] up to [lastMonth] inclusive, on the 1st of each month. */
+    fun fromRecurring(ctx: Context, t: Tx, lastMonth: Long, name: String): Plan {
+        val first = monthStart(addMonths(monthStart(t.ts), 1)) + 9 * 3600000L
+        var count = 0; var m = monthStart(first)
+        while (m <= monthStart(lastMonth)) { count++; m = addMonths(m, 1) }
+        val p = Plan(name = name.ifBlank { t.merchantRu.ifEmpty { t.merchant } }, merchant = t.merchant, monthly = t.amount, count = maxOf(1, count),
+            firstTs = first, source = MONTHLY, card = t.card, account = t.account, category = t.category, note = "каждый месяц")
+        save(ctx, p)
+        return p
+    }
+
     /** Card purchase in installments (from SMS/notification): full price becomes "plan" type, payments become expenses. */
     fun fromPurchase(ctx: Context, t: Tx, count: Int): Plan {
         val db = Db.get(ctx)
@@ -181,9 +194,11 @@ object Plans {
             if (tag(p, n) in existing) continue
             val amt = payment(p, n)
             // a real debit (bank SMS, statement) may already be there — attach it instead of adding a second one
-            val real = db.query("type=? AND ts BETWEEN ? AND ? AND grp=''", arrayOf(Types.EXPENSE, (ts - 5 * Db.DAY).toString(), (ts + 5 * Db.DAY).toString()))
-                .filter { abs(it.amount - amt) < 0.005 }
+            val (from, to) = if (p.source == MONTHLY) monthStart(ts) to addMonths(monthStart(ts), 1) - 1 else (ts - 5 * Db.DAY) to (ts + 5 * Db.DAY)
+            val real = db.query("type=? AND ts BETWEEN ? AND ? AND grp=''", arrayOf(Types.EXPENSE, from.toString(), to.toString()))
+                .filter { if (p.source == MONTHLY) abs(it.amount - amt) <= maxOf(1.0, amt * 0.1) else abs(it.amount - amt) < 0.005 }
                 .filter {
+                    if (p.source == MONTHLY) return@filter Parsers.sameMerchant(it.merchant, p.merchant) && it.merchant.isNotBlank()
                     // card installments arrive only in the Cal statement; bank plans — as an account debit (SMS / bank statement)
                     if (p.source == CARD) it.src and Src.STATEMENT != 0 && Parsers.merchantKey(it.merchant) == Parsers.merchantKey(p.merchant)
                     else it.card.isEmpty() && it.src and (Src.SMS or Src.STATEMENT or Src.NOTIF_OTHER) != 0
@@ -191,6 +206,7 @@ object Plans {
                 .minByOrNull { abs(it.ts - ts) }
             if (real != null) {
                 real.grp = tag(p, n); real.src = real.src or Src.PLAN; real.category = p.category
+                if (p.source == MONTHLY) real.ts = minOf(real.ts, ts)
                 real.merchantRu = p.name; real.note = "платёж $n из ${p.count}"; db.update(real)
             } else db.insert(Tx(
                 ts = ts, amount = amt, type = Types.EXPENSE, category = p.category, merchant = p.merchant, merchantRu = p.name,

@@ -168,4 +168,25 @@ class FeaturesTest {
         Importers.commit(ctx, listOf(ImportRow(t.ts, 291.0, Types.EXPENSE, "KSP נצרת", "", card = "1234", installments = 12, instN = 1, total = 3490.0)))
         assertEquals(1, Plans.all(db).size)
     }
+
+    @Test fun monthlyRecurring() {
+        reset(); val db = Db.get(ctx)
+        val now = System.currentTimeMillis(); val m = monthStart(now)
+        val prev = addMonths(m, -1) + 15 * Db.DAY + 10 * 3600000L
+        val merchant = "מרכז קהילתי בנצרת עלית ע\"ש גורדון וברקוב"
+        db.insert(Tx(ts = prev, amount = 380.0, category = "Дети", merchant = merchant, card = "1234", src = Src.SMS))
+        val t = db.query("amount=380").single()
+        val plan = Plans.fromRecurring(ctx, t, addMonths(m, 7), "Гимнастика")
+        assertEquals(8, plan.count)
+        val planned = db.query("grp=?", arrayOf("plan:${plan.id}:1")).single()
+        assertEquals(m, monthStart(planned.ts)); assertEquals(1, java.util.Calendar.getInstance().apply { timeInMillis = planned.ts }.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(760.0, db.query("amount=380").sumOf { it.amount }, 0.001)
+        // the real Cal charge later this month merges into the planned payment
+        val real = Tx(ts = maxOf(now, m + 3600000L), amount = 380.0, category = "Другое", merchant = merchant, card = "1234", src = Src.NOTIF_CAL)
+        assertFalse(db.addOrMerge(real).second)
+        assertEquals(2, db.query("amount=380").size)
+        // and the statement line too
+        Importers.commit(ctx, listOf(ImportRow(dayStart(maxOf(now, m + 3600000L)) + 12 * 3600000L, 380.0, Types.EXPENSE, merchant, "", card = "1234")))
+        assertEquals(2, db.query("amount=380").size)
+    }
 }
