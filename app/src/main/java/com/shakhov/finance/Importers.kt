@@ -312,20 +312,21 @@ object Importers {
     /** Import + what differs between the statement and what the app already knew. */
     fun commitWithReport(ctx: Context, rows: List<ImportRow>): Recon {
         val newIds = mutableListOf<Long>()
-        val n = commit(ctx, rows, newIds)
         val db = Db.get(ctx)
+        val before = db.query("src=?", arrayOf(Src.STATEMENT.toString())).map { "${dayStart(it.ts)}|${it.amount}|${Parsers.merchantKey(it.merchant)}" }.toSet()
+        commit(ctx, rows, newIds)
         val inc = rows.filter { it.include }
         val reg = inc.filter { it.installments == 0 }
         val card = inc.firstOrNull { it.card.isNotEmpty() }?.card ?: ""
         val from = if (reg.isEmpty()) System.currentTimeMillis() else dayStart(reg.minOf { it.ts })
-        val added = newIds.mapNotNull { db.byId(it) }.filter { it.src == Src.STATEMENT }
+        val added = newIds.mapNotNull { db.byId(it) }.filter { it.src == Src.STATEMENT && "${dayStart(it.ts)}|${it.amount}|${Parsers.merchantKey(it.merchant)}" !in before }
         val onlyApp = db.query("ts>=? AND type=? AND (src & ?)=0 AND (src & ?)=0", arrayOf(from.toString(), Types.EXPENSE, Src.STATEMENT.toString(), Src.PLAN.toString()))
             .filter { t ->
                 t.category != "Наличные" && t.category != Transfers.ALIMONY && t.grp.isEmpty() &&
                     (if (card.isNotEmpty()) t.card == card || (t.card.isEmpty() && t.account.isEmpty()) else t.card.isEmpty())
             }.sortedBy { it.ts }
         val sum = inc.filter { it.type == Types.EXPENSE }.sumOf { it.amount } - inc.filter { it.type == Types.INCOME }.sumOf { it.amount }
-        return Recon(card, inc.size, Math.round(sum * 100) / 100.0, added, inc.size - added.size, onlyApp, if (card.isNotEmpty()) lastChargeDay else null)
+        return Recon(card, inc.size, Math.round(sum * 100) / 100.0, added, inc.size - added.size, onlyApp.filter { it.currency == "ILS" }, if (card.isNotEmpty()) lastChargeDay else null)
     }
 
     fun commit(ctx: Context, rows: List<ImportRow>, newIds: MutableList<Long>? = null): Int {
@@ -404,6 +405,8 @@ object Transfers {
                 it.category = ALIMONY; it.merchantRu = ALIMONY_RU; db.update(it)
             }
         }
+        // 4) real bank charges replace the monthly payments shown on the 1st (rent, alimony…)
+        Plans.absorbAll(ctx)
         db.changed()
     }
 

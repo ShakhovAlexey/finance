@@ -189,4 +189,28 @@ class FeaturesTest {
         Importers.commit(ctx, listOf(ImportRow(dayStart(maxOf(now, m + 3600000L)) + 12 * 3600000L, 380.0, Types.EXPENSE, merchant, "", card = "1234")))
         assertEquals(2, db.query("amount=380").size)
     }
+
+    @Test fun monthlyBankPlans() {
+        reset(); val db = Db.get(ctx)
+        val now = System.currentTimeMillis(); val m = monthStart(now)
+        Prefs.get(ctx).edit().putString("jointAccount", "12-999").putBoolean("transfersAreAlimony", true).apply()
+        listOf("שיק", "Check").forEach { db.setRule(Parsers.merchantKey(it), "Аренда (чек)", "Аренда") }
+        // last month: rent cheque + alimony on the joint account
+        val prev = addMonths(m, -1) + 9 * Db.DAY
+        Ingest.handle(ctx, "♦️ 12-345:\nנפרע שיק בסך\n2,500.00 שח\nשמספרו 1", prev, Src.SMS, "Poalim")
+        Ingest.handle(ctx, "♦️ 12-999:\nחשבונך זוכה בסך\n3,200.00 ש\"ח.", prev, Src.SMS, "Poalim")
+        val rent = db.query("amount=2500").single(); val al = db.query("amount=3200").single()
+        assertEquals("Аренда", rent.category); assertEquals(Transfers.ALIMONY, al.category)
+        Plans.fromRecurring(ctx, rent, addMonths(m, 3), "Аренда"); Plans.fromRecurring(ctx, al, addMonths(m, 3), "Алименты")
+        fun monthExp() = db.between(m, addMonths(m, 1)).filter { it.type == Types.EXPENSE }.sumOf { it.amount }
+        assertEquals(5700.0, monthExp(), 0.001)
+        // this month: the same SMS + the bank statement lines → still counted once
+        val day = maxOf(now, m + 3600000L)
+        Ingest.handle(ctx, "♦️ 12-345:\nנפרע שיק בסך\n2,500.00 שח\nשמספרו 2", day, Src.SMS, "Poalim")
+        Ingest.handle(ctx, "♦️ 12-999:\nחשבונך זוכה בסך\n3,200.00 ש\"ח.", day, Src.SMS, "Poalim")
+        assertEquals(5700.0, monthExp(), 0.001)
+        Importers.commit(ctx, listOf(ImportRow(dayStart(day) + 12 * 3600000L, 2500.0, Types.EXPENSE, "Check", ""),
+            ImportRow(dayStart(day) + 12 * 3600000L, 3200.0, Types.EXPENSE, "Transfer - mobile", "")))
+        assertEquals(5700.0, monthExp(), 0.001)
+    }
 }

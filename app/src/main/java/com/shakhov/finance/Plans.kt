@@ -105,6 +105,36 @@ object Plans {
     private fun tag(p: Plan, n: Int) = "plan:${p.id}:$n"
 
     // ---------- create / edit / delete ----------
+    /**
+     * The real charge of a monthly plan replaces the payment shown on the 1st. Bank charges have no shop name
+     * (cheque SMS, money arriving on the joint account), so for bank plans category + account are enough.
+     */
+    fun absorbAll(ctx: Context) {
+        val db = Db.get(ctx)
+        val monthly = all(db).filter { it.source == MONTHLY }.associateBy { it.id }
+        if (monthly.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val from = addMonths(monthStart(now), -2); val to = addMonths(monthStart(now), 1)
+        val planned = db.query("grp LIKE 'plan:%' AND (src & ?)!=0 AND ts>=? AND ts<?", arrayOf(Src.PLAN.toString(), from.toString(), to.toString()))
+        var changed = false
+        for (pp in planned) {
+            val p = monthly[pp.grp.split(":").getOrNull(1)?.toLongOrNull()] ?: continue
+            val m = monthStart(pp.ts)
+            val real = db.query("type=? AND grp='' AND (src & ?)=0 AND ts>=? AND ts<?", arrayOf(Types.EXPENSE, Src.PLAN.toString(), m.toString(), addMonths(m, 1).toString()))
+                .filter { abs(it.amount - pp.amount) <= maxOf(1.0, pp.amount * 0.1) && (it.src and pp.src) == 0 }
+                .firstOrNull { t ->
+                    (p.merchant.isNotBlank() && t.merchant.isNotBlank() && Parsers.sameMerchant(t.merchant, p.merchant)) ||
+                        (p.card.isEmpty() && t.card.isEmpty() && t.category == p.category && (p.account.isEmpty() || t.account.isEmpty() || t.account == p.account))
+                } ?: continue
+            pp.src = pp.src or real.src; pp.amount = real.amount
+            if (real.account.isNotEmpty()) pp.account = real.account
+            if (real.card.isNotEmpty()) pp.card = real.card
+            pp.raw = listOf(pp.raw, real.raw).filter { it.isNotEmpty() }.joinToString("\n———\n")
+            db.update(pp); db.delete(real.id); changed = true
+        }
+        if (changed) db.changed()
+    }
+
     /** «Повторяется каждый месяц»: from the month after [t] up to [lastMonth] inclusive, on the 1st of each month. */
     fun fromRecurring(ctx: Context, t: Tx, lastMonth: Long, name: String): Plan {
         val first = monthStart(addMonths(monthStart(t.ts), 1)) + 9 * 3600000L
