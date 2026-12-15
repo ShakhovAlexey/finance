@@ -14,6 +14,7 @@ object Plan {
         "day12" to Spec("День 12ч", 9.5, 12),
         "night8" to Spec("Ночь 8ч", 22.0, 8),
         "night12" to Spec("Ночь 12ч", 22.0, 12),
+        "night12e" to Spec("Ночь 12ч с 18", 18.0, 12),
     )
 
     fun base(type: String) = type.removePrefix("tor_")
@@ -56,7 +57,7 @@ object Plan {
         startHour >= 4.5 && startHour < 7 -> if (hours >= 11) "morning12" else "morning"
         startHour >= 8.5 && startHour < 11.5 -> "day12"
         startHour >= 11.5 && startHour < 16 -> if (hours >= 11) "day12" else "day"
-        startHour >= 16 && startHour < 20 -> "night12"
+        startHour >= 16 && startHour < 20 -> "night12e"
         startHour >= 20 && startHour < 23.5 -> if (hours >= 11) "night12" else "night8"
         else -> null
     }
