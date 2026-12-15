@@ -106,7 +106,8 @@ object Band {
         }
 
         if (SLEEP in g) {
-            val res = readAll(client, SleepSessionRecord::class, now.minusSeconds(48 * 3600), now)
+            // неделя, а не двое суток: Mi Fitness часто отдаёт сон с опозданием (когда его откроют)
+            val res = readAll(client, SleepSessionRecord::class, now.minusSeconds(7 * 24 * 3600), now)
             // по дню пробуждения; внутри сессии берём фазы «сон» (без «бодрствования»), если они есть
             val byDay = res.groupBy { DayStore.dateOf(it.endTime.toEpochMilli()) }
             for ((date, sessions) in byDay) {
@@ -125,12 +126,12 @@ object Band {
         return found
     }
 
-    /** Что лежит в Health Connect за двое суток: по типу и источнику (для проверки, почему нет сна). */
+    /** Что лежит в Health Connect за неделю: по типу и источнику (для проверки, почему нет сна). */
     suspend fun diagnose(c: Context): String {
         if (!available(c)) return "Health Connect недоступен на этом телефоне."
         val g = grantedSet(c)
         val client = HealthConnectClient.getOrCreate(c)
-        val now = Instant.now(); val from = now.minusSeconds(48 * 3600)
+        val now = Instant.now(); val from = now.minusSeconds(7 * 24 * 3600)
         val sb = StringBuilder()
         sb.append("Доступ: шаги ${if (STEPS in g) "да" else "нет"}, сон ${if (SLEEP in g) "да" else "нет"}, пульс ${if (HEART in g) "да" else "нет"}\n\n")
         suspend fun <T : Record> line(name: String, type: KClass<T>, perm: String, extra: (T) -> String) {
