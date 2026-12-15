@@ -1,0 +1,60 @@
+package com.shakhov.hub
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.shakhov.finance.Db
+import com.shakhov.finance.Src
+import com.shakhov.finance.Tx
+import com.shakhov.finance.Types
+import com.shakhov.salary.SalaryApi
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Общее приложение открывается, все четыре вкладки переключаются, главная собирает данные из модулей. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class HubUiTest {
+    @get:Rule val rule = createAndroidComposeRule<HubActivity>()
+
+    private fun shot(name: String) {
+        val dir = System.getenv("HUB_SHOTS") ?: return
+        rule.waitForIdle()
+        val v = rule.activity.window.decorView
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(bmp))
+        File(dir).mkdirs()
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun tabsAndHome() {
+        val ctx = rule.activity
+        val now = System.currentTimeMillis()
+        val h = 3_600_000L
+        SalaryApi.sync(ctx, """{"on":false,"alarms":[],"shifts":[{"start":${now + 10 * h},"end":${now + 18 * h},"label":"Завтра · утро 06:00–14:00","alarm":"будильник 04:50"}],"net":"9 840 ₪"}""")
+        Db.get(ctx).insert(Tx(ts = now, amount = 12500.0, category = "Зарплата", type = Types.INCOME, src = Src.MANUAL))
+        Db.get(ctx).insert(Tx(ts = now, amount = 3120.0, category = "Продукты", src = Src.MANUAL))
+        rule.onNodeWithText("Финансы").performClick()
+        rule.onNodeWithText("Главная").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Завтра · утро 06:00–14:00").assertExists()
+        rule.onNodeWithText("Зарплата за месяц: 9 840 ₪").assertExists()
+        rule.onNodeWithText("Деньги в этом месяце").assertExists()
+        shot("1-home")
+        rule.onNodeWithText("Финансы").performClick()
+        rule.onNodeWithText("Лента").assertExists()
+        shot("2-finance")
+        rule.onAllNodesWithText("Шаги").onFirst().performClick()
+        rule.waitForIdle()
+        shot("3-steps")
+        rule.onNodeWithText("Зарплата").performClick()
+        rule.waitForIdle()
+        shot("4-salary")
+    }
+}

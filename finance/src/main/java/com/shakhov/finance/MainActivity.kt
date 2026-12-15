@@ -50,20 +50,42 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import androidx.lifecycle.lifecycleScope
 
+/** Отдельный экран «Финансов» — нужен только тестам. В приложении «Финансы» — вкладка общего экрана (FinanceHost). */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CrashLog.install(this)
-        Cats.load(this)
-        Seed.run(this)
-        Migrate.run(this)
+        FinanceHost.init(this)
         setContent { App() }
-        lifecycleScope.launch { Updater.check(this@MainActivity) }
     }
 
     override fun onStop() {
         super.onStop()
-        Backup.writeNowAsync(this)
+        FinanceHost.onStop(this)
+    }
+}
+
+/** Жизненный цикл «Финансов» внутри общего приложения. */
+object FinanceHost {
+    fun init(a: ComponentActivity) {
+        CrashLog.install(a)
+        Cats.load(a)
+        Seed.run(a)
+        Migrate.run(a)
+        a.lifecycleScope.launch { Updater.check(a) }
+    }
+
+    fun onStop(c: android.content.Context) = Backup.writeNowAsync(c)
+
+    /** Открыть общее приложение на вкладке «Финансы» (из уведомления). */
+    fun openIntent(c: android.content.Context): Intent =
+        (c.packageManager.getLaunchIntentForPackage(c.packageName) ?: Intent())
+            .putExtra("hub", "finance").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    /** Для главной: доходы и расходы за текущий месяц (₪). */
+    fun monthTotals(c: android.content.Context): Pair<Double, Double> {
+        val m = monthStart(System.currentTimeMillis())
+        val l = Db.get(c).between(m, addMonths(m, 1))
+        return incomeTotal(l) to expenseTotal(l)
     }
 }
 
@@ -101,22 +123,28 @@ fun App() {
     MaterialTheme(colorScheme = scheme) {
         var screen by remember { mutableStateOf<Screen>(Screen.Feed) }
         var editing by remember { mutableStateOf<Tx?>(null) }
-        Scaffold(
-            bottomBar = {
-                NavigationBar {
-                    listOf(
-                        Triple(Screen.Feed, "Лента", Icons.AutoMirrored.Filled.List),
-                        Triple(Screen.Report, "Отчёт", Icons.Default.PieChart),
-                        Triple(Screen.Plans, "План", Icons.Default.Savings),
-                        Triple(Screen.Add, "Добавить", Icons.Default.AddCircle),
-                        Triple(Screen.Setup, "Настройки", Icons.Default.Settings)
-                    ).forEach { (s, label, icon) ->
-                        NavigationBarItem(selected = screen == s, onClick = { screen = s }, icon = { Icon(icon, null) }, label = { Text(label, maxLines = 1, fontSize = 11.sp) })
+        val tabs = listOf(
+            Triple(Screen.Feed, "Лента", Icons.AutoMirrored.Filled.List),
+            Triple(Screen.Report, "Отчёт", Icons.Default.PieChart),
+            Triple(Screen.Plans, "План", Icons.Default.Savings),
+            Triple(Screen.Add, "Добавить", Icons.Default.AddCircle),
+            Triple(Screen.Setup, "Настройки", Icons.Default.Settings)
+        )
+        // Нижняя панель — общая для всего приложения, поэтому разделы «Финансов» — вкладками сверху.
+        Column(Modifier.fillMaxSize()) {
+            val sel = tabs.indexOfFirst { it.first == screen }
+            TabRow(selectedTabIndex = sel.coerceAtLeast(0)) {
+                tabs.forEach { (s, label, icon) ->
+                    // без стандартных боковых отступов вкладки — иначе «Настройки» не влезают на телефоне
+                    Tab(selected = screen == s, onClick = { screen = s }) {
+                        Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(icon, null)
+                            Text(label, maxLines = 1, fontSize = 11.sp, softWrap = false)
+                        }
                     }
                 }
             }
-        ) { pad ->
-            Box(Modifier.padding(pad).fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxSize()) {
                 when (val s = screen) {
                     Screen.Feed -> FeedScreen(onEdit = { editing = it }, onUnparsed = { screen = Screen.Unparsed })
                     Screen.Report -> ReportScreen(onEdit = { editing = it })

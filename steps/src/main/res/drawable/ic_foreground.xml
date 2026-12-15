@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Два следа: минималистичная иконка -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:rotation="-12" android:pivotX="44" android:pivotY="58">
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M44,40 C50,40 52,48 51,56 C50,64 47,68 43,68 C38,68 36,62 37,55 C38,47 39,40 44,40 Z" />
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M43,71 C47,71 49,73 48,77 C47,80 45,81 43,81 C40,81 39,79 39,76 C39,73 40,71 43,71 Z" />
+    </group>
+    <group android:rotation="12" android:pivotX="64" android:pivotY="50">
+        <path android:fillColor="#3DDC97"
+            android:pathData="M64,28 C70,28 72,36 71,44 C70,52 67,56 63,56 C58,56 56,50 57,43 C58,35 59,28 64,28 Z" />
+        <path android:fillColor="#3DDC97"
+            android:pathData="M63,59 C67,59 69,61 68,65 C67,68 65,69 63,69 C60,69 59,67 59,64 C59,61 60,59 63,59 Z" />
+    </group>
+</vector>

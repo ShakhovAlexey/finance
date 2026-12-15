@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, hub]
   workflow_dispatch:
 
 permissions:
@@ -29,8 +29,24 @@ jobs:
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       - name: Rename
-        run: cp app/build/outputs/apk/release/app-release.apk MoiFinansy.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk MoiFinansy.apk
+          cp app/build/outputs/apk/release/app-release.apk MoiCentr.apk
+      # Ветка hub — общее приложение «Мой центр» (бета): пре-релиз, обновлялка его не предлагает, ставится вручную
+      - name: Beta release (hub)
+        if: github.ref == 'refs/heads/hub'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hub-v${{ env.VER }}
+          name: Мой центр (бета) ${{ env.VER }}
+          body: |
+            Бета общего приложения: Главная · Зарплата · Финансы · Шаги.
+            Скачать: MoiCentr.apk ниже. Ставится поверх «Моих финансов», траты сохраняются.
+          files: MoiCentr.apk
+          prerelease: true
+          make_latest: false
       - name: Release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}

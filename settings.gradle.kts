@@ -5,5 +5,5 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories { google(); maven("https://maven-central.storage-download.googleapis.com/maven2/"); mavenCentral(); maven("https://jitpack.io") }
 }
-rootProject.name = "Finance"
-include(":app")
+rootProject.name = "Hub"
+include(":app", ":finance", ":steps", ":salary")

@@ -168,7 +168,7 @@ object Ingest {
         if (!Prefs.get(ctx).getBoolean("notify", true) && !msg.contains("лимит")) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Записанные операции", NotificationManager.IMPORTANCE_LOW))
-        val pi = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val pi = PendingIntent.getActivity(ctx, 0, FinanceHost.openIntent(ctx), PendingIntent.FLAG_IMMUTABLE)
         runCatching {
             nm.notify((System.currentTimeMillis() % 100000).toInt(), NotificationCompat.Builder(ctx, CH)
                 .setSmallIcon(R.drawable.ic_stat).setContentTitle("Записано").setContentText(msg.lines().first())
