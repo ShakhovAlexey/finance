@@ -56,6 +56,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
+    // старый fragment приходит транзитивно; для registerForActivityResult нужен ≥ 1.3
+    implementation("androidx.fragment:fragment-ktx:1.8.6")
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-common-ktx")
 }
