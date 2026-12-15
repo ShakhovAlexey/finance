@@ -65,7 +65,16 @@ class SalaryWeb(private val a: ComponentActivity) {
                 return runCatching { picker.launch("*/*"); true }.getOrElse { fileCb = null; false }
             }
         }
-        loadUrl(URL)
+        // Грузим страницу только когда WebView уже на экране и знает свой размер.
+        // Если грузить раньше (размер 0×0), окна страницы с высотой в vh — например мастер настройки —
+        // получаются сплющенными, а затемнение под ними блокирует нажатия.
+        addOnLayoutChangeListener(object : android.view.View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: android.view.View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                if (b - t <= 0 || r - l <= 0) return
+                v.removeOnLayoutChangeListener(this)
+                loadUrl(URL)
+            }
+        })
     }
 
     /** Назад внутри страницы; false — страница уже в начале. */
