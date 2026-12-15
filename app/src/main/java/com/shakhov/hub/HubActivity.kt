@@ -92,6 +92,19 @@ class HubActivity : ComponentActivity() {
     private fun handle(i: Intent?) {
         Tab.of(i?.getStringExtra("hub"))?.let { tab.value = it }
         StepsHost.handleIntent(i)
+        sharedPdfs(i).takeIf { it.isNotEmpty() }?.let { uris ->
+            tab.value = Tab.Salary
+            salary.importPdfs(uris)
+            i?.action = null   // чтобы при повороте экрана не загрузить второй раз
+        }
+    }
+
+    /** «Поделиться» → «Мой центр» из Telegram, почты и т.п.: один или несколько PDF. */
+    @Suppress("DEPRECATION")
+    private fun sharedPdfs(i: Intent?): List<android.net.Uri> = when (i?.action) {
+        Intent.ACTION_SEND -> listOfNotNull(i.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)
+        Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM).orEmpty()
+        else -> emptyList()
     }
 
     override fun onSaveInstanceState(out: Bundle) {

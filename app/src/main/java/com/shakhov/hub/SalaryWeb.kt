@@ -36,6 +36,8 @@ class SalaryWeb(private val a: ComponentActivity) {
     }
 
     private var fileCb: ValueCallback<Array<Uri>>? = null
+    private var pageReady = false
+    private val pending = mutableListOf<String>()
     private val picker = a.registerForActivityResult(ActivityResultContracts.GetContent()) { u ->
         fileCb?.onReceiveValue(u?.let { arrayOf(it) })
         fileCb = null
@@ -51,6 +53,12 @@ class SalaryWeb(private val a: ComponentActivity) {
         settings.mediaPlaybackRequiresUserGesture = false
         addJavascriptInterface(Bridge(), "Android")
         webViewClient = object : WebViewClient() {
+            override fun onPageFinished(v: WebView, url: String) {
+                if (!url.startsWith(SITE)) return
+                pageReady = true
+                pending.forEach { v.evaluateJavascript(it, null) }
+                pending.clear()
+            }
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 val url = r.url.toString()
                 if (url.startsWith(SITE)) return false
@@ -75,6 +83,32 @@ class SalaryWeb(private val a: ComponentActivity) {
                 loadUrl(URL)
             }
         })
+    }
+
+    /**
+     * PDF, присланные через «Поделиться» (табель rper6, листок PaySlip): отдаём их странице
+     * так же, как если бы их выбрали кнопкой «Выбрать PDF». Имя файла неважно — даже скрытое «.PaySlip…».
+     */
+    fun importPdfs(uris: List<Uri>) {
+        Thread {
+            val parts = uris.mapIndexedNotNull { i, u ->
+                val bytes = runCatching { a.contentResolver.openInputStream(u)!!.use { it.readBytes() } }.getOrNull()
+                if (bytes == null || bytes.size < 5 || String(bytes, 0, 5) != "%PDF-") null
+                else {
+                    val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    "f(\"$b64\",\"shared$i.pdf\")"
+                }
+            }
+            a.runOnUiThread {
+                if (parts.isEmpty()) { Toast.makeText(a, "Это не PDF", Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                val js = "(function(){function f(b,n){var s=atob(b),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);" +
+                    "return new File([u],n,{type:'application/pdf'});}" +
+                    "if(typeof importTimesheetFile!=='function'){alert('Эта версия страницы не умеет принимать PDF');return;}" +
+                    "importTimesheetFile([" + parts.joinToString(",") + "]);})()"
+                Toast.makeText(a, "Загружаю PDF в «Зарплату»…", Toast.LENGTH_SHORT).show()
+                if (pageReady) view.evaluateJavascript(js, null) else pending += js
+            }
+        }.start()
     }
 
     /** Назад внутри страницы; false — страница уже в начале. */
