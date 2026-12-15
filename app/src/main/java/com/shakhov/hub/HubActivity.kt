@@ -56,7 +56,7 @@ enum class Tab(val key: String, val title: String, val icon: ImageVector) {
 
 class HubActivity : ComponentActivity() {
     private val tab = mutableStateOf(Tab.Home)
-    private lateinit var salary: SalaryWeb
+    internal lateinit var salary: SalaryWeb
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -149,7 +149,12 @@ fun Hub(tab: Tab, onTab: (Tab) -> Unit, salary: SalaryWeb) {
                 when (tab) {
                     Tab.Home -> HomeScreen(onTab)
                     Tab.Salary -> AndroidView(
-                        factory = { salary.view.also { (it.parent as? ViewGroup)?.removeView(it) } },
+                        factory = {
+                            salary.container.also {
+                                (it.parent as? ViewGroup)?.removeView(it)
+                                it.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                     Tab.Finance -> FinanceRoot()

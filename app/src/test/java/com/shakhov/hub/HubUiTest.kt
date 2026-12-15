@@ -56,5 +56,12 @@ class HubUiTest {
         rule.onNodeWithText("Зарплата").performClick()
         rule.waitForIdle()
         shot("4-salary")
+        // WebView зарплаты должен занимать всю вкладку (MATCH_PARENT), иначе страница неверно считает vh
+        rule.mainClock.advanceTimeByFrame(); rule.waitForIdle()
+        val w = rule.activity.salary.view
+        val box = rule.activity.salary.container
+        org.junit.Assert.assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, w.layoutParams.height)
+        org.junit.Assert.assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, w.layoutParams.width)
+        org.junit.Assert.assertTrue("высота вкладки ${box.height}", box.height > 1000)
     }
 }

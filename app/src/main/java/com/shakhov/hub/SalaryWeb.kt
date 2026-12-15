@@ -111,6 +111,16 @@ class SalaryWeb(private val a: ComponentActivity) {
         }.start()
     }
 
+    /**
+     * То, что вставляется во вкладку. WebView кладём в рамку с размером «во весь родитель»:
+     * если отдать его Compose напрямую, он получает размер WRAP_CONTENT, и тогда страница
+     * неправильно считает высоту экрана (vh) — нижние окна (смена, мастер) сплющиваются и уезжают.
+     */
+    val container: android.widget.FrameLayout = android.widget.FrameLayout(a).apply {
+        addView(view, android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
     /** Назад внутри страницы; false — страница уже в начале. */
     fun back(): Boolean = if (view.canGoBack()) { view.goBack(); true } else false
 
