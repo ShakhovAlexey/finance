@@ -19,7 +19,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- «Поделиться» → «Мой центр»: табель и листок зарплаты (PDF) сразу в «Зарплату» -->
-            <intent-filter android:label="В «Зарплату»">
+            <intent-filter android:label="Мой центр">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />

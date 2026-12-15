@@ -83,6 +83,10 @@ fun SettingsScreen() {
             OutlinedButton(onClick = { confirmLeave = true }) { Text("Выйти из семьи") }
         }
 
+        if (fid != null) Section("История из старых «Шагов»") {
+            HistoryImportRow()
+        }
+
         Section("Места и работа") {
             NavRow("Места", "Дом, Работа, школа… — на карте") { sub = "places" }
             NavRow("Часы на работе", "по геолокации, передача в калькулятор ЗП") { sub = "work" }
@@ -169,5 +173,50 @@ fun NavRow(title: String, sub: String, onClick: () -> Unit) {
             Hint(sub)
         }
         Text("›", style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+/** Кнопка переноса истории: выбрать в семье «себя» из старого приложения и забрать его дни. */
+@Composable
+private fun HistoryImportRow() {
+    val c = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<com.shakhov.familysteps.sync.Member>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    Hint("Старое приложение каждый день отправляло историю в семью. Выбери себя из старых «Шагов» — дни перенесутся сюда. Сегодняшние свои шаги не пропадут.")
+    OutlinedButton(enabled = !busy, onClick = {
+        busy = true; msg = null
+        scope.launch {
+            val l = runCatching { com.shakhov.familysteps.sync.HistoryImport.candidates(c) }.getOrDefault(emptyList())
+            busy = false
+            if (l.isEmpty()) msg = "В семье больше никого нет. Войди здесь в ту же семью, что и в старых «Шагах» (код — в их настройках)."
+            else list = l
+        }
+    }) { Text(if (busy) "Загружаю…" else "Перенести историю") }
+    msg?.let { Hint(it) }
+    list?.let { l ->
+        AlertDialog(
+            onDismissRequest = { list = null },
+            title = { Text("Кто из них — старые «Шаги»?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    l.forEach { m ->
+                        OutlinedButton(onClick = {
+                            list = null; busy = true
+                            scope.launch {
+                                val n = runCatching { com.shakhov.familysteps.sync.HistoryImport.run(c, m.uid) }
+                                busy = false
+                                msg = n.fold({ "Готово: дополнено дней — $it." }, { "Не получилось: ${it.message}" })
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${m.name} · ${m.date} · ${m.steps} шагов")
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { list = null }) { Text("Отмена") } }
+        )
     }
 }
