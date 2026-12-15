@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.shakhov.familysteps.ui.AppRoot as StepsRoot
 import com.shakhov.familysteps.ui.AppTheme as StepsTheme
@@ -100,6 +102,8 @@ class HubActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         StepsHost.onResume(this)
+        // обновления проверяем при каждом открытии, а не только при запуске
+        lifecycleScope.launch { com.shakhov.finance.Updater.check(this@HubActivity) }
     }
 
     override fun onPause() {
@@ -174,6 +178,7 @@ fun HomeScreen(onTab: (Tab) -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(today.replaceFirstChar { it.uppercase() }, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        com.shakhov.finance.UpdateBanner()
 
         HomeCard(Tab.Salary, "Работа", onTab) {
             if (!hasSalary) {

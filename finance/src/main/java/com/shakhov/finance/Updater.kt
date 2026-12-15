@@ -16,7 +16,8 @@ import java.net.URL
 
 /** Проверка и установка новой версии с GitHub Releases. */
 object Updater {
-    private const val API = "https://api.github.com/repos/ShakhovAlexey/finance/releases/latest"
+    // Все релизы, включая бету «Мой центр» (hub-v…): берём самый новый по номеру версии.
+    private const val API = "https://api.github.com/repos/ShakhovAlexey/finance/releases?per_page=15"
 
     data class Info(val version: Int, val name: String, val url: String)
 
@@ -42,16 +43,22 @@ object Updater {
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "MoiFinansy")
             }
-            val json = JSONObject(conn.inputStream.bufferedReader().readText())
-            val tag = json.getString("tag_name")              // v1.0.7
-            val ver = tag.substringAfterLast('.').toInt()
-            val assets = json.getJSONArray("assets")
-            var url: String? = null
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.getString("name").endsWith(".apk")) url = a.getString("browser_download_url")
+            val list = org.json.JSONArray(conn.inputStream.bufferedReader().readText())
+            var best: Info? = null
+            for (r in 0 until list.length()) {
+                val json = list.getJSONObject(r)
+                if (json.optBoolean("draft")) continue
+                val tag = json.getString("tag_name")              // v1.0.7 или hub-v1.0.25
+                val ver = tag.substringAfterLast('.').toIntOrNull() ?: continue
+                val assets = json.getJSONArray("assets")
+                var url: String? = null
+                for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    if (a.getString("name").endsWith(".apk")) url = a.getString("browser_download_url")
+                }
+                if (url != null && ver > (best?.version ?: 0)) Info(ver, tag.substringAfter('v'), url).also { best = it }
             }
-            if (url != null && ver > currentVersion(c)) Info(ver, tag.removePrefix("v"), url) else null
+            best?.takeIf { it.version > currentVersion(c) }
         }.getOrNull()
     }.also { info -> if (info != null && state.value !is State.Downloading) state.value = State.Available(info) }
 
