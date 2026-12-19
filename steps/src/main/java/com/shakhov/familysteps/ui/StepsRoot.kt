@@ -78,6 +78,20 @@ object StepsHost {
         return Triple(d.steps, Prefs.goal(c), d.walkKm(Prefs.strideCm(c)))
     }
     fun isSetUp(c: Context) = Prefs.setupDone(c)
+
+    /** Для главной: в среднем шагов в день за этот месяц (дни, когда что-то посчитано). */
+    fun monthAvg(c: Context): Int {
+        val t = java.time.LocalDate.now()
+        val days = (1..t.dayOfMonth).map { DayStore.get(c, t.withDayOfMonth(it).toString()).steps }.filter { it > 0 }
+        return if (days.isEmpty()) 0 else days.average().toInt()
+    }
+
+    /** Для главной: сон сегодня — минуты и время «лёг–встал» (мс) или null. */
+    fun sleepToday(c: Context): Triple<Long, Long, Long>? {
+        val d = DayStore.get(c, DayStore.today())
+        val r = d.sleepRange() ?: return null
+        return Triple(d.sleepMin(), r.start, r.end)
+    }
 }
 
 /** Весь интерфейс «Шагов». topTabs = вкладки сверху (в общем приложении нижняя панель — общая). */

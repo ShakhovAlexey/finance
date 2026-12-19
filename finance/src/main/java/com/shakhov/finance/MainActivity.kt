@@ -87,6 +87,15 @@ object FinanceHost {
         val l = Db.get(c).between(m, addMonths(m, 1))
         return incomeTotal(l) to expenseTotal(l)
     }
+
+    /** Для главной: траты за сегодня (₪) и где была последняя. */
+    fun today(c: android.content.Context): Pair<Double, String> {
+        val now = System.currentTimeMillis()
+        val l = Db.get(c).between(dayStart(now), now + 1).filter { it.type == Types.EXPENSE && it.currency == "ILS" }
+        val last = l.maxByOrNull { it.ts }
+        val name = last?.let { it.merchantRu.ifBlank { it.merchant }.ifBlank { it.category } } ?: ""
+        return l.sumOf { it.amount } to name
+    }
 }
 
 val Green = Color(0xFF2E7D32)
