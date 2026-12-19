@@ -50,7 +50,7 @@ class HubUiTest {
         rule.onNodeWithText("192").assertExists()
         rule.onNodeWithText("До бонуса 500 ₪ — 8 ч").assertExists()
         rule.onNodeWithText("СЕГОДНЯ").assertExists()
-        rule.onNodeWithText("−3 120 ₪ · Продукты", substring = true).assertExists()
+        rule.onNodeWithText("Потрачено сегодня", substring = true).assertExists()
         rule.onNodeWithText("За неделю", substring = true).assertExists()
         shot("1-home")
         rule.onNodeWithText("Финансы").performClick()

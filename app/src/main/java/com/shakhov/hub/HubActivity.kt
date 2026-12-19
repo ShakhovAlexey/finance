@@ -221,7 +221,7 @@ fun HomeScreen(onTab: (Tab) -> Unit) {
     val hasSalary = remember(tick) { SalaryApi.hasData(c) }
     val hours = remember(tick) { parseNet(SalaryApi.net(c)).second }
     val (income, expense) = remember(tick) { runCatching { FinanceHost.monthTotals(c) }.getOrDefault(0.0 to 0.0) }
-    val (todaySpent, lastShop) = remember(tick) { runCatching { FinanceHost.today(c) }.getOrDefault(0.0 to "") }
+    val todaySpent = remember(tick) { runCatching { FinanceHost.today(c).first }.getOrDefault(0.0) }
     val weekSpent = remember(tick) { runCatching { FinanceHost.weekSpent(c) }.getOrDefault(0.0) }
     val stepsOn = remember(tick) { StepsHost.isSetUp(c) }
     val (steps, goal, _) = remember(tick) { runCatching { StepsHost.today(c) }.getOrDefault(Triple(0, 10000, 0.0)) }
@@ -254,11 +254,13 @@ fun HomeScreen(onTab: (Tab) -> Unit) {
                     if (!stepsOn || avg == 0) "—" else if (avg >= 1000) "%.1fк".format(ru, avg / 1000.0) else "$avg", "шагов в день") { onTab(Tab.Steps) }
             }
             Spacer(Modifier.height(12.dp))
+            // только реальные деньги: что пришло в этом месяце минус потраченное (будущая зарплата сюда не входит)
+            Mini(Modifier.fillMaxWidth(), "Остаток за месяц", money(income - expense),
+                if (income - expense >= 0) Color(0xFF86EFAC) else Color(0xFFFCA5A5)) { onTab(Tab.Finance) }
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // только реальные деньги: что пришло в этом месяце минус потраченное (будущая зарплата сюда не входит)
-                Mini(Modifier.weight(1f), "Остаток за месяц", money(income - expense),
-                    if (income - expense >= 0) Color(0xFF86EFAC) else Color(0xFFFCA5A5)) { onTab(Tab.Finance) }
-                Mini(Modifier.weight(1f), "За неделю", "−" + money(weekSpent), Ink) { onTab(Tab.Finance) }
+                Mini(Modifier.weight(1f), "Потрачено сегодня", if (todaySpent > 0) "−" + money(todaySpent) else "0 ₪", Ink) { onTab(Tab.Finance) }
+                Mini(Modifier.weight(1f), "За неделю", if (weekSpent > 0) "−" + money(weekSpent) else "0 ₪", Ink) { onTab(Tab.Finance) }
             }
             if (hours != null) { Spacer(Modifier.height(10.dp)); Text(bonusHint(hours), fontSize = 12.sp, color = Color(0xFFD6C58F)) }
             if (!hasSalary) { Spacer(Modifier.height(8.dp)); Text("Открой «Зарплату» один раз — сюда придут часы.", fontSize = 12.sp, color = Muted) }
@@ -276,9 +278,6 @@ fun HomeScreen(onTab: (Tab) -> Unit) {
                 LinearProgressIndicator(progress = { (steps.toFloat() / goal.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     Modifier.fillMaxWidth().height(6.dp), color = Blue, trackColor = Color(0xFF262C40), drawStopIndicator = {})
             }
-            Spacer(Modifier.height(10.dp))
-            Line("Траты", if (todaySpent > 0) "−${money(todaySpent)}" + (if (lastShop.isNotBlank()) " · $lastShop" else "") else "нет",
-                onClick = { onTab(Tab.Finance) })
         }
 
         // ── Следующая смена ──
