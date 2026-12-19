@@ -88,6 +88,15 @@ object FinanceHost {
         return incomeTotal(l) to expenseTotal(l)
     }
 
+    /** Для главной: потрачено за эту неделю (с воскресенья, как неделя в Израиле), ₪. */
+    fun weekSpent(c: android.content.Context): Double {
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = dayStart(System.currentTimeMillis())
+            add(java.util.Calendar.DAY_OF_MONTH, -(get(java.util.Calendar.DAY_OF_WEEK) - java.util.Calendar.SUNDAY))
+        }
+        return expenseTotal(Db.get(c).between(cal.timeInMillis, System.currentTimeMillis() + 1))
+    }
+
     /** Для главной: траты за сегодня (₪) и где была последняя. */
     fun today(c: android.content.Context): Pair<Double, String> {
         val now = System.currentTimeMillis()

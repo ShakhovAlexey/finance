@@ -195,7 +195,6 @@ private val Inner = Color(0xFF1C2132)
 private val Ink = Color(0xFFEEF0F6)
 private val Muted = Color(0xFF9AA0B4)
 private val Gold = Color(0xFFFBBF24)
-private val Green = Color(0xFF4ADE80)
 private val Blue = Color(0xFF60A5FA)
 
 /** «Нетто за декабрь: 11 142 ₪ · 192 ч» → (11142, 192). */
@@ -220,9 +219,10 @@ fun HomeScreen(onTab: (Tab) -> Unit) {
     val ru = Locale("ru")
     val shift = remember(tick) { SalaryApi.nextShift(c) }
     val hasSalary = remember(tick) { SalaryApi.hasData(c) }
-    val (net, hours) = remember(tick) { parseNet(SalaryApi.net(c)) }
+    val hours = remember(tick) { parseNet(SalaryApi.net(c)).second }
     val (income, expense) = remember(tick) { runCatching { FinanceHost.monthTotals(c) }.getOrDefault(0.0 to 0.0) }
     val (todaySpent, lastShop) = remember(tick) { runCatching { FinanceHost.today(c) }.getOrDefault(0.0 to "") }
+    val weekSpent = remember(tick) { runCatching { FinanceHost.weekSpent(c) }.getOrDefault(0.0) }
     val stepsOn = remember(tick) { StepsHost.isSetUp(c) }
     val (steps, goal, _) = remember(tick) { runCatching { StepsHost.today(c) }.getOrDefault(Triple(0, 10000, 0.0)) }
     val avg = remember(tick) { runCatching { StepsHost.monthAvg(c) }.getOrDefault(0) }
@@ -231,8 +231,6 @@ fun HomeScreen(onTab: (Tab) -> Unit) {
     val today = SimpleDateFormat("EEEE, d MMMM", ru).format(cal.time).replaceFirstChar { it.uppercase() }
     val month = SimpleDateFormat("LLLL", ru).format(cal.time).uppercase(ru)
     val daysLeft = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH) - cal.get(java.util.Calendar.DAY_OF_MONTH)
-    // «бюджет» месяца: пришедшие доходы, а пока зарплаты нет — нетто из калькулятора
-    val budget = if (income > 0) income else net ?: 0.0
     val hm = SimpleDateFormat("HH:mm", ru)
 
     Column(Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -252,18 +250,18 @@ fun HomeScreen(onTab: (Tab) -> Unit) {
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth()) {
                 Ring(Modifier.weight(1f), (hours ?: 0) / 240f, Gold, hours?.toString() ?: "—", "часов из 240") { onTab(Tab.Salary) }
-                Ring(Modifier.weight(1f), if (budget > 0) (expense / budget).toFloat() else 0f, Green,
-                    if (budget > 0) "${(expense * 100 / budget).toInt()}%" else "—", "потрачено") { onTab(Tab.Finance) }
                 Ring(Modifier.weight(1f), if (stepsOn) avg / goal.coerceAtLeast(1).toFloat() else 0f, Blue,
                     if (!stepsOn || avg == 0) "—" else if (avg >= 1000) "%.1fк".format(ru, avg / 1000.0) else "$avg", "шагов в день") { onTab(Tab.Steps) }
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Mini(Modifier.weight(1f), "Нетто", net?.let { money(it) } ?: "—", Ink)
-                Mini(Modifier.weight(1f), "Остаток", if (budget > 0) money(budget - expense) else "—", Color(0xFF86EFAC))
+                // только реальные деньги: что пришло в этом месяце минус потраченное (будущая зарплата сюда не входит)
+                Mini(Modifier.weight(1f), "Остаток за месяц", money(income - expense),
+                    if (income - expense >= 0) Color(0xFF86EFAC) else Color(0xFFFCA5A5)) { onTab(Tab.Finance) }
+                Mini(Modifier.weight(1f), "За неделю", "−" + money(weekSpent), Ink) { onTab(Tab.Finance) }
             }
             if (hours != null) { Spacer(Modifier.height(10.dp)); Text(bonusHint(hours), fontSize = 12.sp, color = Color(0xFFD6C58F)) }
-            if (!hasSalary) { Spacer(Modifier.height(8.dp)); Text("Открой «Зарплату» один раз — сюда придут часы и нетто.", fontSize = 12.sp, color = Muted) }
+            if (!hasSalary) { Spacer(Modifier.height(8.dp)); Text("Открой «Зарплату» один раз — сюда придут часы.", fontSize = 12.sp, color = Muted) }
         }
 
         // ── Сегодня ──
@@ -325,8 +323,8 @@ private fun Line(name: String, value: String, onClick: (() -> Unit)? = null) =
     }
 
 @Composable
-private fun Mini(modifier: Modifier, label: String, value: String, color: Color) =
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Inner).padding(horizontal = 12.dp, vertical = 10.dp)) {
+private fun Mini(modifier: Modifier, label: String, value: String, color: Color, onClick: () -> Unit) =
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Inner).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Muted)
         Text(value, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 1)
     }
